@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  transpilePackages: ['firebase-admin', 'jwks-rsa', 'jose'],
   async headers() {
     return [{
       source: '/:path*',
