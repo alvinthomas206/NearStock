@@ -15,44 +15,44 @@ import {
 } from './types';
 import {
   DEFAULT_LOCATION,
-  INITIAL_STORES,
-  INITIAL_PRODUCTS,
-  INITIAL_RESERVATIONS,
-  INITIAL_STOCK_REQUESTS,
-  INITIAL_NOTIFICATIONS,
 } from './mock-data';
-import { calculateDistance, generatePickupCode, calculateReservationFeeDetails, parseCoordinatesFromGoogleMapsLink } from './utils';
+import { hasVerifiedStorePin, validPoint } from './maps';
+import { calculateDistance } from './utils';
 import {
   firebaseSignIn,
   firebaseSignUp,
   firebaseSignOut,
-  fetchUserProfile,
-  seedFirestoreIfEmpty,
-  subscribeToStores,
-  subscribeToProducts,
+  firebaseCommand,
+  markNotificationReadInFirestore,
+  subscribeToProfile,
+  subscribeToPrivateStores,
+  subscribeToPrivateProducts,
   subscribeToReservations,
-  subscribeToStockRequests,
   subscribeToNotifications,
-  saveReservationToFirestore,
-  updateReservationStatusInFirestore,
-  saveProductToFirestore,
-  updateProductInFirestore,
-  updateStockInFirestore,
-  saveStockRequestToFirestore,
-  saveNotificationToFirestore,
   updateStoreProfileInFirestore,
   saveMerchantRegistrationToFirestore,
   updateMerchantStatusInFirestore,
 } from './firebase/services';
 
+type InventoryMovement = {
+  productId: string;
+  requestId: string;
+  reason: 'COUNT' | 'RECEIPT' | 'DAMAGE' | 'TRANSFER' | 'RETURN';
+  quantity: number;
+  expectedOnHand?: number;
+  destinationId?: string;
+};
+
 interface AppContextType {
   user: UserProfile | null;
   role: UserRole;
   userLocation: LocationCoordinates;
+  hasSearchLocation: boolean;
   searchRadius: number;
   savedStoreIds: string[];
   stores: Store[];
   products: Product[];
+  catalogStatus: 'loading' | 'ready' | 'error';
   reservations: Reservation[];
   stockRequests: StockRequest[];
   notifications: AppNotification[];
@@ -78,21 +78,24 @@ interface AppContextType {
     productId: string;
     storeId: string;
     quantity: number;
-    durationMinutes?: number; // 60 or 120
+    durationMinutes?: number;
+    requestId?: string; // 60 or 120
     documentUrl?: string;
     paymentReference?: string;
   }) => Promise<Reservation>;
-  submitPayment: (reservationId: string, paymentReference?: string) => Promise<boolean>;
+  submitPayment: (reservationId: string, paymentReference: string) => Promise<boolean>;
   cancelReservation: (reservationId: string) => Promise<boolean>;
   updateReservationStatus: (
     reservationId: string,
-    status: Reservation['status']
+    status: Reservation['status'],
+    pickupCode?: string
   ) => Promise<boolean>;
 
   // Merchant Actions
-  addProduct: (product: Partial<Product>) => Promise<Product>;
+  addProduct: (product: Partial<Product>, requestId?: string) => Promise<Product>;
   updateProduct: (id: string, updates: Partial<Product>) => Promise<boolean>;
-  updateStock: (productId: string, newStock: number) => Promise<boolean>;
+  updateStock: (productId: string, newStock: number, expectedOnHand: number) => Promise<boolean>;
+  moveInventory: (data: InventoryMovement) => Promise<void>;
   updateStoreProfile: (storeId: string, updates: Partial<Store>) => Promise<boolean>;
   submitMerchantRegistration: (data: any) => Promise<boolean>;
   updateMerchantStatus: (userId: string, status: any) => Promise<boolean>;
@@ -122,295 +125,172 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'nearstock_state_v2';
 
-const isSampleStore = (s: Store) =>
-  s.id === 'store-greenway' || s.id === 'store-neighborhood' || s.id === 'store-citycare' || s.name?.includes('City Care') || s.name?.includes('Greenway');
-
-const isSampleProduct = (p: Product) =>
-  p.id?.startsWith('prod-greenway') || p.id?.startsWith('prod-neighborhood') || p.id?.startsWith('prod-citycare');
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [userLocation, setUserLocation] = useState<LocationCoordinates>(DEFAULT_LOCATION);
+  const [hasSearchLocation, setHasSearchLocation] = useState(false);
   const [searchRadius, setSearchRadius] = useState<number>(5);
   const [savedStoreIds, setSavedStoreIds] = useState<string[]>([]);
 
-  const [stores, setStores] = useState<Store[]>(INITIAL_STORES);
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [reservations, setReservations] = useState<Reservation[]>(INITIAL_RESERVATIONS);
-  const [stockRequests, setStockRequests] = useState<StockRequest[]>(INITIAL_STOCK_REQUESTS);
-  const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
+  const [privateStores, setStores] = useState<Store[]>([]);
+  const [privateProducts, setProducts] = useState<Product[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [stockRequests, setStockRequests] = useState<StockRequest[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Initial Load & Firebase Seeding
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [catalog, setCatalog] = useState<{ stores: Store[]; products: Product[] }>({ stores: [], products: [] });
+  const stores = [...privateStores, ...catalog.stores.filter((store) => !privateStores.some((item) => item.id === store.id))];
+  const products = [...privateProducts, ...catalog.products.filter((product) => !privateProducts.some((item) => item.id === product.id))];
+
   useEffect(() => {
     try {
-      const savedState = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (savedState) {
-        const parsed = JSON.parse(savedState);
-        if (parsed.user) setUser(parsed.user);
-        if (parsed.userLocation) setUserLocation(parsed.userLocation);
-        if (parsed.searchRadius) setSearchRadius(parsed.searchRadius);
-        if (parsed.savedStoreIds) setSavedStoreIds(parsed.savedStoreIds);
-        if (parsed.stores?.length) setStores(parsed.stores.filter((s: Store) => !isSampleStore(s)));
-        if (parsed.products?.length) setProducts(parsed.products.filter((p: Product) => !isSampleProduct(p)));
-        if (parsed.reservations?.length) setReservations(parsed.reservations);
-        if (parsed.stockRequests?.length) setStockRequests(parsed.stockRequests);
-        if (parsed.notifications?.length) setNotifications(parsed.notifications);
+      const saved = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) ?? '{}');
+      if (saved.hasSearchLocation === true && saved.userLocation && validPoint(saved.userLocation.lat, saved.userLocation.lng)) {
+        setUserLocation(saved.userLocation);
+        setHasSearchLocation(true);
       }
-    } catch (e) {
-      console.warn('Failed to load local state', e);
-    } finally {
-      setIsLoaded(true);
+      if (saved.searchRadius) setSearchRadius(saved.searchRadius);
+      if (saved.savedStoreIds) setSavedStoreIds(saved.savedStoreIds);
+      localStorage.removeItem(LOCAL_STORAGE_KEY);
+    } catch (error) {
+      console.warn('Could not restore local preferences', error);
     }
-
-    // Seed Firestore collections if connected and empty
-    seedFirestoreIfEmpty();
   }, []);
 
-  // Firebase Auth Observer
   useEffect(() => {
-    if (!auth) return;
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        const profile = await fetchUserProfile(fbUser.uid);
-        if (profile) {
-          setUser(profile);
+    if (!auth) { setIsLoaded(true); return; }
+    let stopProfile = () => {};
+    const stopAuth = onAuthStateChanged(auth, (identity) => {
+      stopProfile();
+      setUser(null);
+      setStores([]);
+      setProducts([]);
+      setReservations([]);
+      setStockRequests([]);
+      setNotifications([]);
+      if (!identity) { setIsLoaded(true); return; }
+      stopProfile = subscribeToProfile(identity, (profile) => {
+        setUser(profile);
+        setIsLoaded(true);
+      });
+    });
+    return () => { stopAuth(); stopProfile(); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/catalog', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Public catalogue unavailable');
+        const data = await response.json();
+        if (active) {
+          setCatalog({ stores: data.stores, products: data.products.map((product: Product) => ({ ...product, stock: product.stock ?? 0 })) });
+          setCatalogStatus('ready');
         }
+      } catch (error) {
+        if (active) setCatalogStatus('error');
+        console.warn(error);
       }
-    });
-    return () => unsubscribe();
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
-  // Real-time Firestore Subscriptions
+  const principal = user?.id;
+  const accessRole = user?.role;
+  const merchantApproved = user?.merchantStatus === 'APPROVED';
   useEffect(() => {
-    const unsubStores = subscribeToStores((fetchedStores) => {
-      if (fetchedStores.length) setStores(fetchedStores);
-    });
-
-    const unsubProducts = subscribeToProducts((fetchedProducts) => {
-      if (fetchedProducts.length) setProducts(fetchedProducts);
-    });
-
-    const unsubStockRequests = subscribeToStockRequests((fetchedRequests) => {
-      setStockRequests(fetchedRequests);
-    });
-
-    return () => {
-      unsubStores();
-      unsubProducts();
-      unsubStockRequests();
+    if (!principal || !accessRole) return;
+    const stops = [
+      ...(accessRole === 'CUSTOMER' ? [subscribeToReservations(setReservations, 'customerId', principal)] : []),
+      subscribeToNotifications((rows) => setNotifications(rows), principal),
+    ];
+    let active = true;
+    const refreshRequests = async () => {
+      try {
+        const result = await firebaseCommand<{ stockRequests: StockRequest[] }>('/api/stock-requests');
+        if (active) setStockRequests(result.stockRequests);
+      } catch (error) {
+        console.warn('Stock requests unavailable', error);
+      }
     };
-  }, []);
+    void refreshRequests();
+    const timer = window.setInterval(refreshRequests, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      stops.forEach((stop) => stop());
+    };
+  }, [principal, accessRole, merchantApproved]);
 
-  // User-specific Firestore Subscriptions (Reservations & Notifications)
   useEffect(() => {
-    if (!user) return;
-    const unsubReservations = subscribeToReservations(
-      (fetchedReservations) => {
-        setReservations(fetchedReservations);
-      },
-      user.id,
-      user.role
-    );
+    if (!principal || !accessRole || accessRole === 'CUSTOMER') return;
+    return subscribeToPrivateStores({ id: principal, role: accessRole }, setStores);
+  }, [principal, accessRole]);
 
-    const unsubNotifications = subscribeToNotifications((fetchedNotifs) => {
-      setNotifications(fetchedNotifs);
-    }, user.id);
-
-    return () => {
-      unsubReservations();
-      unsubNotifications();
+  const ownedStoreKey = privateStores.filter((store) => store.ownerId === principal && store.status === 'APPROVED')
+    .map((store) => store.id).sort().join(',');
+  useEffect(() => {
+    if (!ownedStoreKey || !merchantApproved) return;
+    const ids = ownedStoreKey.split(',');
+    const stopProducts = ids.map((storeId) => subscribeToPrivateProducts(storeId, (rows) =>
+      setProducts((previous) => [...previous.filter((product) => product.storeId !== storeId), ...rows])));
+    let active = true;
+    const refreshBookings = async () => {
+      const batches = await Promise.allSettled(ids.map((storeId) => firebaseCommand<{ reservations: Reservation[] }>(
+        `/api/reservations?storeId=${encodeURIComponent(storeId)}`
+      )));
+      if (!active) return;
+      const refreshed = ids.filter((_, index) => batches[index].status === 'fulfilled');
+      const bookings = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value.reservations : []);
+      setReservations((previous) => [...previous.filter((record) => !refreshed.includes(record.storeId)), ...bookings]);
     };
-  }, [user]);
+    void refreshBookings();
+    const timer = window.setInterval(refreshBookings, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      stopProducts.forEach((stop) => stop());
+      setProducts([]);
+      setReservations([]);
+    };
+  }, [ownedStoreKey, merchantApproved]);
 
-  // Persist state to LocalStorage as cache/fallback
   useEffect(() => {
     if (!isLoaded) return;
-    try {
-      localStorage.setItem(
-        LOCAL_STORAGE_KEY,
-        JSON.stringify({
-          user,
-          userLocation,
-          searchRadius,
-          savedStoreIds,
-          stores,
-          products,
-          reservations,
-          stockRequests,
-          notifications,
-        })
-      );
-    } catch (e) {
-      console.warn('Failed to persist local state', e);
-    }
-  }, [user, userLocation, searchRadius, savedStoreIds, stores, products, reservations, stockRequests, notifications, isLoaded]);
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ userLocation, hasSearchLocation, searchRadius, savedStoreIds }));
+  }, [isLoaded, userLocation, hasSearchLocation, searchRadius, savedStoreIds]);
 
-  // Cross-tab real-time synchronization via window storage event
-  useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed.reservations) setReservations(parsed.reservations);
-          if (parsed.products) setProducts(parsed.products);
-          if (parsed.stockRequests) setStockRequests(parsed.stockRequests);
-          if (parsed.notifications) setNotifications(parsed.notifications);
-          if (parsed.stores) setStores(parsed.stores);
-        } catch (err) {
-          console.warn('Failed to parse cross-tab storage sync', err);
-        }
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
-
-  // Dynamic distance calculation based on Google Maps Location Link or stored coordinates
   const storesWithDistance = stores
     .filter((store) => store.status === 'APPROVED' || !store.status || user?.role === 'MERCHANT' || user?.role === 'ADMIN')
-    .map((store) => {
-      // Calculate distance based on Google Maps Location Link if available
-      const parsedCoords = store.googleMapsLink ? parseCoordinatesFromGoogleMapsLink(store.googleMapsLink) : null;
-      const targetLat = parsedCoords?.lat || store.lat;
-      const targetLng = parsedCoords?.lng || store.lng;
-
-      return {
-        ...store,
-        lat: targetLat,
-        lng: targetLng,
-        distanceKm: calculateDistance(
-          userLocation.lat,
-          userLocation.lng,
-          targetLat,
-          targetLng
-        ),
-      };
-    });
+    .map((store) => ({
+      ...store,
+      distanceKm: hasSearchLocation && hasVerifiedStorePin(store)
+        ? calculateDistance(userLocation.lat, userLocation.lng, store.lat, store.lng) : undefined,
+    }));
 
   const submitMerchantRegistration = async (data: any): Promise<boolean> => {
-    const merchantId = user?.id || `merchant-${Date.now()}`;
-    let newStore: Store;
-
-    try {
-      // Save all merchant signup fields and create store document in Firebase Firestore
-      newStore = await saveMerchantRegistrationToFirestore(merchantId, data, userLocation);
-    } catch (err) {
-      console.warn('Firestore offline/demo fallback for merchant registration:', err);
-      const parsedCoords = data.googleMapsLink ? parseCoordinatesFromGoogleMapsLink(data.googleMapsLink) : null;
-      const lat = parsedCoords?.lat || userLocation?.lat || DEFAULT_LOCATION.lat;
-      const lng = parsedCoords?.lng || userLocation?.lng || DEFAULT_LOCATION.lng;
-      const formattedAddress = `${data.buildingNo || ''}, ${data.street || ''}, ${data.locality || ''}, ${data.city || 'Bengaluru'}, ${data.state || ''} ${data.pinCode || ''}`.trim();
-      const storeId = `store-${merchantId.substring(0, 8)}`;
-
-      newStore = {
-        id: storeId,
-        name: data.shopName || 'Pharmacy Store',
-        category: data.shopCategory || 'Pharmacy',
-        description: data.shopDescription || '',
-        image: data.shopLogoUrl || 'https://images.unsplash.com/photo-1576602976047-174e57a47881?auto=format&fit=crop&q=80&w=600',
-        address: `${data.buildingNo || ''} ${data.street || ''}`.trim(),
-        formattedAddress,
-        googlePlaceId: `place_${storeId}`,
-        buildingNo: data.buildingNo || '',
-        street: data.street || '',
-        locality: data.locality || '',
-        city: data.city || 'Bengaluru',
-        district: data.district || '',
-        state: data.state || 'Karnataka',
-        pinCode: data.pinCode || '',
-        landmark: data.landmark || '',
-        googleMapsLink: data.googleMapsLink || `https://maps.google.com/?q=${lat},${lng}`,
-        phone: data.mobile || '',
-        alternateMobile: data.alternateMobile || '',
-        ownerId: merchantId,
-        workingDays: data.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-        openingTime: data.openingTime || '08:00',
-        closingTime: data.closingTime || '22:00',
-        openingHours: `${data.openingTime || '08:00'} - ${data.closingTime || '22:00'}`,
-        weeklyHoliday: data.weeklyHoliday || 'Sunday',
-        pickupInstructions: data.pickupInstructions || 'Show 4-digit passcode at counter.',
-        gstin: data.gstin || '',
-        businessLicenceNo: data.businessLicenceNo || '',
-        drugLicenceNo: data.drugLicenceNo || '',
-        drugLicenceExpiry: data.drugLicenceExpiry || '',
-        drugLicenceDocUrl: data.drugLicenceDocUrl || '',
-        pharmacistName: data.pharmacistName || '',
-        pharmacistRegNo: data.pharmacistRegNo || '',
-        lat,
-        lng,
-        rating: 5.0,
-        isOpen: true,
-        status: 'PENDING',
-        createdAt: new Date().toISOString(),
-      };
-    }
-
-    const updatedUser: UserProfile = {
-      id: merchantId,
-      role: 'MERCHANT',
-      name: data.ownerName || 'Merchant Owner',
-      email: data.email || 'merchant@nearstock.app',
-      mobile: data.mobile || '+91 98765 00000',
-      locationLat: newStore.lat,
-      locationLng: newStore.lng,
-      formattedAddress: newStore.formattedAddress,
-      searchRadius: 5,
-      createdAt: new Date().toISOString(),
-      merchantStatus: 'PENDING',
-      merchantRegistration: data,
-    };
-
-    setUser(updatedUser);
-    setStores((prev) => [...prev.filter((s) => s.ownerId !== merchantId && s.id !== newStore.id), newStore]);
+    const merchantId = auth?.currentUser?.uid;
+    if (!merchantId) throw new Error('Sign in to submit the merchant application.');
+    const store = await saveMerchantRegistrationToFirestore(data);
+    setStores((previous) => [...previous.filter((item) => item.id !== store.id), store]);
     return true;
   };
 
-  const updateMerchantStatus = async (userId: string, status: any): Promise<boolean> => {
-    if (user && user.id === userId) {
-      setUser({ ...user, merchantStatus: status });
-    }
-    setStores((prev) =>
-      prev.map((s) => (s.ownerId === userId ? { ...s, status } : s))
-    );
-    await updateMerchantStatusInFirestore(userId, status).catch(() => {});
+  const updateMerchantStatus = async (userId: string, status: NonNullable<Store['status']>): Promise<boolean> => {
+    await updateMerchantStatusInFirestore(userId, status);
     return true;
   };
 
   const updateStoreProfile = async (storeId: string, updates: Partial<Store>) => {
-    setStores((prev) =>
-      prev.map((s) => (s.id === storeId ? { ...s, ...updates } : s))
-    );
-    if (user && user.role === 'MERCHANT') {
-      setUser((prevUser) => {
-        if (!prevUser) return null;
-        return {
-          ...prevUser,
-          merchantRegistration: {
-            ...(prevUser.merchantRegistration || {} as any),
-            shopName: updates.name ?? prevUser.merchantRegistration?.shopName,
-            shopDescription: updates.description ?? prevUser.merchantRegistration?.shopDescription,
-            shopLogoUrl: updates.image ?? prevUser.merchantRegistration?.shopLogoUrl,
-            mobile: updates.phone ?? prevUser.merchantRegistration?.mobile,
-            alternateMobile: updates.alternateMobile ?? prevUser.merchantRegistration?.alternateMobile,
-            googleMapsLink: updates.googleMapsLink ?? prevUser.merchantRegistration?.googleMapsLink,
-            workingDays: updates.workingDays ?? prevUser.merchantRegistration?.workingDays,
-            openingTime: updates.openingTime ?? prevUser.merchantRegistration?.openingTime,
-            closingTime: updates.closingTime ?? prevUser.merchantRegistration?.closingTime,
-            weeklyHoliday: updates.weeklyHoliday ?? prevUser.merchantRegistration?.weeklyHoliday,
-            pickupInstructions: updates.pickupInstructions ?? prevUser.merchantRegistration?.pickupInstructions,
-            gstin: updates.gstin ?? prevUser.merchantRegistration?.gstin,
-            businessLicenceNo: updates.businessLicenceNo ?? prevUser.merchantRegistration?.businessLicenceNo,
-            drugLicenceNo: updates.drugLicenceNo ?? prevUser.merchantRegistration?.drugLicenceNo,
-            drugLicenceExpiry: updates.drugLicenceExpiry ?? prevUser.merchantRegistration?.drugLicenceExpiry,
-            drugLicenceDocUrl: updates.drugLicenceDocUrl ?? prevUser.merchantRegistration?.drugLicenceDocUrl,
-            pharmacistName: updates.pharmacistName ?? prevUser.merchantRegistration?.pharmacistName,
-            pharmacistRegNo: updates.pharmacistRegNo ?? prevUser.merchantRegistration?.pharmacistRegNo,
-          },
-        };
-      });
-    }
-    updateStoreProfileInFirestore(storeId, updates).catch(() => { });
+    const store = await updateStoreProfileInFirestore(storeId, updates);
+    setStores((previous) => previous.some((item) => item.id === storeId)
+      ? previous.map((item) => item.id === storeId ? store : item)
+      : [...previous, store]);
     return true;
   };
 
@@ -455,7 +335,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       password: data.password,
       role: data.role,
       shopName: data.shopName,
-      userLocation,
     });
     setUser(newUser);
     return true;
@@ -464,17 +343,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = () => {
     firebaseSignOut().catch(() => { });
     setUser(null);
-    try {
-      const savedState = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (savedState) {
-        const parsed = JSON.parse(savedState);
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, user: null }));
-      }
-    } catch (e) { }
+
   };
 
   const updateLocation = (coords: LocationCoordinates) => {
+    if (!validPoint(coords.lat, coords.lng)) return;
     setUserLocation(coords);
+    setHasSearchLocation(true);
     if (user) {
       setUser({
         ...user,
@@ -507,238 +382,62 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storeId: string;
     quantity: number;
     durationMinutes?: number;
+    requestId?: string;
     documentUrl?: string;
     paymentReference?: string;
   }): Promise<Reservation> => {
-    const product = products.find((p) => p.id === data.productId);
-    const store = stores.find((s) => s.id === data.storeId);
-
-    // Deduct stock in real-time locally
-    const updatedStock = Math.max(0, (product?.stock || 1) - data.quantity);
-    if (product) {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === data.productId
-            ? { ...p, stock: updatedStock }
-            : p
-        )
-      );
-      updateStockInFirestore(data.productId, updatedStock).catch(() => { });
-    }
-
-    const now = new Date();
-    const durationMinutes = data.durationMinutes || 60;
-    const pickupExpiresAt = new Date(now.getTime() + durationMinutes * 60 * 1000).toISOString();
-    const confirmationExpiresAt = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
-
-    const unitPrice = product?.price || 0;
-    const totalPrice = unitPrice * data.quantity;
-
-    // Requirement 1 & 2: Fee calculation in integer paise
-    const feeDetails = calculateReservationFeeDetails(unitPrice, data.quantity, durationMinutes);
-
-    const initialPaymentStatus = data.paymentReference ? 'PAYMENT_SUBMITTED' : 'PENDING';
-
-    const newReservation: Reservation = {
-      id: `res-${Date.now()}`,
-      customerId: user?.id || `cust-${Date.now()}`,
-      storeId: data.storeId,
-      productId: data.productId,
-      quantity: data.quantity,
-      status: 'CONFIRMED',
-      documentUrl: data.documentUrl,
-      documentStatus: data.documentUrl ? 'PENDING' : 'NOT_REQUIRED',
-      expiresAt: pickupExpiresAt,
-      confirmationExpiresAt,
-      pickupExpiresAt,
-      reservationStartAt: now.toISOString(),
-      pickupCode: generatePickupCode(),
-      createdAt: now.toISOString(),
-
-      // Integer Paise Fields (Requirements 1, 2, 19, 20)
-      productSubtotalPaise: feeDetails.productSubtotalPaise,
-      reservationFeePaise: feeDetails.reservationFeePaise,
-      reservationDurationMinutes: durationMinutes,
-      extraReservationTimeFeePaise: feeDetails.extraReservationTimeFeePaise,
-      amountPayableNowPaise: feeDetails.amountPayableNowPaise,
-      amountPayableAtStorePaise: feeDetails.amountPayableAtStorePaise,
-
-      // QR Payment Details (Requirement 4)
-      paymentMethod: 'QR',
-      paymentStatus: initialPaymentStatus,
-      paymentReference: data.paymentReference || undefined,
-      submittedAt: data.paymentReference ? now.toISOString() : undefined,
-
-      productName: product?.name || 'Item Reservation',
-      productBrand: product?.brand || '',
-      productImage: product?.image || '',
-      unitPrice,
-      totalPrice,
-      storeName: store?.name || 'Local Pharmacy',
-      storeAddress: store?.formattedAddress || store?.address || 'Pharmacy Address',
-      product: product,
-      store: store,
-      customerName: user?.name || 'Customer',
-      customerMobile: user?.mobile || '',
-    };
-
-    setReservations((prev) => [newReservation, ...prev]);
-    saveReservationToFirestore(newReservation).catch(() => { });
-
-    // Create Notification
-    const newNotif: AppNotification = {
-      id: `notif-${Date.now()}`,
-      userId: user?.id || `user-${Date.now()}`,
-      title: 'Reservation Held! 📍',
-      body: `Reserved ${data.quantity}x ${product?.name || 'item'} at ${store?.name || 'Store'}. Pickup code: ${newReservation.pickupCode}`,
-      read: false,
-      linkUrl: `/reservations/${newReservation.id}`,
-      createdAt: new Date().toISOString(),
-    };
-    setNotifications((prev) => [newNotif, ...prev]);
-    saveNotificationToFirestore(newNotif).catch(() => { });
-
-    return newReservation;
+    if (data.documentUrl) throw new Error('Prescription booking requires secure document uploads.');
+    const { reservation } = await firebaseCommand<{ reservation: Reservation }>('/api/reservations', 'POST', {
+      ...data, requestId: data.requestId ?? crypto.randomUUID(),
+    });
+    setReservations((previous) => [reservation, ...previous.filter((item) => item.id !== reservation.id)]);
+    return reservation;
   };
 
-  const submitPayment = async (reservationId: string, paymentReference?: string): Promise<boolean> => {
-    const now = new Date().toISOString();
-    setReservations((prev) =>
-      prev.map((r) =>
-        r.id === reservationId
-          ? {
-            ...r,
-            paymentStatus: 'PAYMENT_SUBMITTED',
-            paymentReference: paymentReference || r.paymentReference || 'QR_PAID',
-            submittedAt: now,
-          }
-          : r
-      )
-    );
-    updateReservationStatusInFirestore(reservationId, 'CONFIRMED').catch(() => { });
+  const changeReservation = async (reservationId: string, change: { status: Reservation['status']; pickupCode?: string } | { action: 'payment'; paymentReference: string }) => {
+    const { reservation } = await firebaseCommand<{ reservation: Reservation }>('/api/reservations', 'PATCH', {
+      reservationId, ...change,
+    });
+    setReservations((previous) => previous.map((item) => item.id === reservationId ? reservation : item));
     return true;
   };
 
-  const cancelReservation = async (reservationId: string) => {
-    const res = reservations.find((r) => r.id === reservationId);
-    if (res && res.productId) {
-      const restoredStock = (products.find(p => p.id === res.productId)?.stock || 0) + res.quantity;
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === res.productId ? { ...p, stock: restoredStock } : p
-        )
-      );
-      updateStockInFirestore(res.productId, restoredStock).catch(() => { });
-    }
+  const submitPayment = (id: string, paymentReference: string) => changeReservation(id, { action: 'payment', paymentReference });
+  const cancelReservation = (id: string) => changeReservation(id, { status: 'CANCELLED' });
+  const updateReservationStatus = (id: string, status: Reservation['status'], pickupCode?: string) =>
+    changeReservation(id, { status, pickupCode }).catch((error: Error) => { window.alert(error.message); return false; });
 
-    setReservations((prev) =>
-      prev.map((r) =>
-        r.id === reservationId ? { ...r, status: 'CANCELLED' } : r
-      )
-    );
-    updateReservationStatusInFirestore(reservationId, 'CANCELLED').catch(() => { });
+  const saveInventoryProduct = (product: Product) => {
+    setProducts((previous) => [product, ...previous.filter((item) => item.id !== product.id)]);
+  };
+
+  const addProduct = async (productData: Partial<Product>, requestId = crypto.randomUUID()): Promise<Product> => {
+    const storeId = productData.storeId ?? privateStores.find((store) =>
+      store.ownerId === user?.id && store.status === 'APPROVED')?.id;
+    const { product } = await firebaseCommand<{ product: Product }>('/api/inventory', 'POST', {
+      action: 'create', requestId, storeId, stock: productData.stock ?? 0, product: productData,
+    });
+    saveInventoryProduct(product);
+    return product;
+  };
+
+  const updateProduct = async (productId: string, updates: Partial<Product>) => {
+    const { product } = await firebaseCommand<{ product: Product }>('/api/inventory', 'POST', {
+      action: 'edit', productId, updates,
+    });
+    saveInventoryProduct(product);
     return true;
   };
 
-  const updateReservationStatus = async (
-    reservationId: string,
-    status: Reservation['status']
-  ) => {
-    setReservations((prev) =>
-      prev.map((r) => (r.id === reservationId ? { ...r, status } : r))
-    );
-    updateReservationStatusInFirestore(reservationId, status).catch(() => { });
-
-    const targetRes = reservations.find((r) => r.id === reservationId);
-    if (targetRes) {
-      const statusTitles: Record<string, string> = {
-        READY_FOR_PICKUP: 'Ready for Store Pickup! 🛍️',
-        COMPLETED: 'Order Fulfilled & Picked Up! ✅',
-        CANCELLED: 'Reservation Cancelled ❌',
-        CONFIRMED: 'Reservation Confirmed! 📍',
-      };
-      const statusBodies: Record<string, string> = {
-        READY_FOR_PICKUP: `Your reserved item "${targetRes.productName}" is ready for pickup at ${targetRes.storeName}. Passcode: ${targetRes.pickupCode}`,
-        COMPLETED: `Your order for "${targetRes.productName}" at ${targetRes.storeName} has been marked completed/delivered.`,
-        CANCELLED: `Your reservation for "${targetRes.productName}" at ${targetRes.storeName} was cancelled by the store.`,
-        CONFIRMED: `Your reservation for "${targetRes.productName}" at ${targetRes.storeName} has been confirmed.`,
-      };
-
-      if (statusTitles[status]) {
-        const notif: AppNotification = {
-          id: `notif-${Date.now()}`,
-          userId: targetRes.customerId,
-          title: statusTitles[status],
-          body: statusBodies[status],
-          read: false,
-          linkUrl: `/reservations/${reservationId}`,
-          createdAt: new Date().toISOString(),
-        };
-        setNotifications((prev) => [notif, ...prev.filter((n) => n.id !== notif.id)]);
-        saveNotificationToFirestore(notif).catch(() => { });
-      }
-    }
-
-    // If reservation completed, update any linked stock request status to FULFILLED
-    if (status === 'COMPLETED') {
-      setStockRequests((prev) =>
-        prev.map((req) =>
-          req.reservationId === reservationId ? { ...req, status: 'FULFILLED' } : req
-        )
-      );
-    }
-    return true;
+  const moveInventory = async (data: InventoryMovement) => {
+    const { product } = await firebaseCommand<{ product: Product }>('/api/inventory', 'POST', {
+      action: 'stock', ...data,
+    });
+    saveInventoryProduct(product);
   };
 
-  const addProduct = async (productData: Partial<Product>): Promise<Product> => {
-    const merchantStore = stores.find((s) => s.ownerId === user?.id);
-    const targetStoreId =
-      productData.storeId ||
-      merchantStore?.id ||
-      (user?.id ? `store-${user.id.substring(0, 8)}` : `store-${Date.now()}`);
-
-    const newProduct: Product = {
-      id: `prod-${Date.now()}`,
-      name: productData.name || 'New Product',
-      category: productData.category || 'Pharmacy',
-      subcategory: productData.subcategory || '',
-      brand: productData.brand || '',
-      description: productData.description || '',
-      price: Number(productData.price) || 0,
-      sku: productData.sku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
-      barcode: productData.barcode || '',
-      storeId: targetStoreId,
-      stock: Number(productData.stock) || 0,
-      isActive: true,
-      updatedAt: new Date().toISOString(),
-      requiresPrescription: Boolean(productData.requiresPrescription),
-      image: productData.image || 'https://images.unsplash.com/photo-1584017911766-d451b3d0e843?auto=format&fit=crop&q=80&w=600',
-    };
-
-    setProducts((prev) => [newProduct, ...prev]);
-    saveProductToFirestore(newProduct).catch(() => { });
-    return newProduct;
-  };
-
-  const updateProduct = async (id: string, updates: Partial<Product>) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, ...updates, updatedAt: new Date().toISOString() } : p
-      )
-    );
-    updateProductInFirestore(id, updates).catch(() => { });
-    return true;
-  };
-
-  const updateStock = async (productId: string, newStock: number) => {
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === productId
-          ? { ...p, stock: Math.max(0, newStock), updatedAt: new Date().toISOString() }
-          : p
-      )
-    );
-    updateStockInFirestore(productId, newStock).catch(() => { });
+  const updateStock = async (productId: string, newStock: number, expectedOnHand: number) => {
+    await moveInventory({ productId, requestId: crypto.randomUUID(), reason: 'COUNT', quantity: newStock, expectedOnHand });
     return true;
   };
 
@@ -748,23 +447,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     radiusKm: number;
     notes?: string;
   }): Promise<StockRequest> => {
-    const newReq: StockRequest = {
-      id: `req-${Date.now()}`,
-      customerId: user?.id || 'customer-demo-1',
-      productName: data.productName,
-      quantity: data.quantity,
-      radiusKm: data.radiusKm,
-      status: 'OPEN',
-      notes: data.notes,
-      createdAt: new Date().toISOString(),
-      customerName: user?.name || 'Alvin Thomas',
-      customerMobile: user?.mobile || '+91 98765 00000',
-      offers: [],
-    };
-
-    setStockRequests((prev) => [newReq, ...prev]);
-    saveStockRequestToFirestore(newReq).catch(() => { });
-    return newReq;
+    const { stockRequest } = await firebaseCommand<{ stockRequest: StockRequest }>('/api/stock-requests', 'POST', data);
+    setStockRequests((previous) => [stockRequest, ...previous]);
+    return stockRequest;
   };
 
   const submitStockOffer = async (data: {
@@ -774,105 +459,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     availableQuantity: number;
     notes?: string;
   }): Promise<boolean> => {
-    const store = stores.find((s) => s.id === data.storeId);
-    const newOffer = {
-      id: `offer-${Date.now()}`,
-      requestId: data.requestId,
-      storeId: data.storeId,
-      storeName: store?.name || 'Local Pharmacy',
-      storePhone: store?.phone,
-      storeAddress: store?.formattedAddress || store?.address,
-      price: data.price,
-      availableQuantity: data.availableQuantity,
-      notes: data.notes,
-      createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    };
-
-    setStockRequests((prev) =>
-      prev.map((req) =>
-        req.id === data.requestId
-          ? {
-            ...req,
-            status: 'MATCHED',
-            matchedStoreId: data.storeId,
-            matchedStoreName: store?.name,
-            offers: [...(req.offers || []), newOffer],
-          }
-          : req
-      )
-    );
-    return true;
+    try {
+      await firebaseCommand('/api/stock-requests', 'PATCH', data);
+      return true;
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Offer could not be saved.');
+      return false;
+    }
   };
 
   const acceptStockOffer = async (requestId: string, offerId: string): Promise<Reservation | null> => {
-    const req = stockRequests.find((r) => r.id === requestId);
-    if (!req) return null;
-    const offer = req.offers?.find((o) => o.id === offerId);
-    if (!offer) return null;
-
-    const store = stores.find((s) => s.id === offer.storeId);
-    const now = new Date();
-    const pickupExpiresAt = new Date(now.getTime() + 120 * 60 * 1000).toISOString();
-
-    const qty = Math.min(req.quantity, offer.availableQuantity);
-    const feeDetails = calculateReservationFeeDetails(offer.price, qty, 60);
-
-    const newReservation: Reservation = {
-      id: `res-${Date.now()}`,
-      customerId: user?.id || req.customerId,
-      storeId: offer.storeId,
-      productId: `req-product-${req.id}`,
-      quantity: qty,
-      status: 'CONFIRMED',
-      documentStatus: 'NOT_REQUIRED',
-      expiresAt: pickupExpiresAt,
-      confirmationExpiresAt: now.toISOString(),
-      pickupExpiresAt,
-      reservationStartAt: now.toISOString(),
-      pickupCode: generatePickupCode(),
-      createdAt: now.toISOString(),
-
-      // Integer Paise Fields (Requirements 1, 2, 19, 20)
-      productSubtotalPaise: feeDetails.productSubtotalPaise,
-      reservationFeePaise: feeDetails.reservationFeePaise,
-      reservationDurationMinutes: 60,
-      extraReservationTimeFeePaise: feeDetails.extraReservationTimeFeePaise,
-      amountPayableNowPaise: feeDetails.amountPayableNowPaise,
-      amountPayableAtStorePaise: feeDetails.amountPayableAtStorePaise,
-
-      paymentMethod: 'QR',
-      paymentStatus: 'PENDING',
-
-      productName: req.productName,
-      unitPrice: offer.price,
-      totalPrice: offer.price * qty,
-      storeName: offer.storeName,
-      storeAddress: offer.storeAddress || store?.formattedAddress || 'Pharmacy Address',
-      store: store,
-      customerName: user?.name || req.customerName || 'Customer',
-      customerMobile: user?.mobile || req.customerMobile || '',
-    };
-
-    setReservations((prev) => [newReservation, ...prev]);
-    setStockRequests((prev) =>
-      prev.map((r) =>
-        r.id === requestId
-          ? { ...r, status: 'MATCHED', acceptedOfferId: offerId, reservationId: newReservation.id }
-          : r
-      )
-    );
-    return newReservation;
+    const request = stockRequests.find((item) => item.id === requestId);
+    const offer = request?.offers?.find((item) => item.id === offerId);
+    if (!request || !offer?.productId) {
+      window.alert('This offer needs a current product listing.');
+      return null;
+    }
+    try {
+      const { reservation } = await firebaseCommand<{ reservation: Reservation }>('/api/reservations', 'POST', {
+        requestId: crypto.randomUUID(), productId: offer.productId, storeId: offer.storeId,
+        quantity: Math.min(request.quantity, offer.availableQuantity), offer: { requestId, offerId },
+      });
+      setReservations((rows) => [reservation, ...rows.filter((item) => item.id !== reservation.id)]);
+      setStockRequests((rows) => rows.map((item) => item.id === requestId
+        ? { ...item, status: 'MATCHED', acceptedOfferId: offerId, reservationId: reservation.id }
+        : item));
+      return reservation;
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Offer could not be accepted.');
+      return null;
+    }
   };
 
   const markNotificationRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    void markNotificationReadInFirestore(id).catch(console.warn);
   };
 
   const markAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void Promise.all(notifications.filter((item) => !item.read).map((item) =>
+      markNotificationReadInFirestore(item.id))).catch(console.warn);
   };
 
   return (
@@ -881,10 +506,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user,
         role: user?.role || 'CUSTOMER',
         userLocation,
+        hasSearchLocation,
         searchRadius,
         savedStoreIds,
         stores: storesWithDistance,
         products,
+        catalogStatus,
         reservations,
         stockRequests,
         notifications,
@@ -902,6 +529,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addProduct,
         updateProduct,
         updateStock,
+        moveInventory,
         updateStoreProfile,
         submitMerchantRegistration,
         updateMerchantStatus,

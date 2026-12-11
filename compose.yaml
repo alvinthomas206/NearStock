@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: nearstock
+      POSTGRES_USER: nearstock
+      POSTGRES_PASSWORD: nearstock-local
+    volumes:
+      - nearstock-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nearstock"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  business-api:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://nearstock:nearstock-local@postgres/nearstock
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID to the staging Firebase project}
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
+    volumes:
+      - type: bind
+        source: ${FIREBASE_CREDENTIAL_FILE:?Set FIREBASE_CREDENTIAL_FILE to the staging Admin credential path}
+        target: /run/secrets/firebase-admin.json
+        read_only: true
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+volumes:
+  nearstock-postgres:

@@ -48,6 +48,7 @@ export type ReservationStatus =
   | 'CONFIRMED'
   | 'READY_FOR_PICKUP'
   | 'COMPLETED'
+  | 'REJECTED'
   | 'CANCELLED'
   | 'EXPIRED';
 
@@ -70,12 +71,13 @@ export interface UserProfile {
   name: string;
   email: string;
   mobile: string;
-  locationLat: number;
-  locationLng: number;
+  locationLat?: number;
+  locationLng?: number;
   formattedAddress: string;
   searchRadius: number; // in km, default 5, max 100
   createdAt: string;
   merchantStatus?: MerchantStatus;
+  merchantStoreId?: string;
   merchantRegistration?: MerchantRegistrationData;
 }
 
@@ -96,11 +98,14 @@ export interface Store {
   openingHours?: string;
   image?: string;
   status?: MerchantStatus; // Approval status for customer visibility
+  discoverable?: boolean;
+  locationType?: 'STORE' | 'WAREHOUSE';
   
   // Editable Store Profile Fields (Requirements 10 & 17)
   description?: string;
   alternateMobile?: string;
   googleMapsLink?: string;
+  locationVerifiedAt?: string;
   buildingNo?: string;
   street?: string;
   locality?: string;
@@ -128,6 +133,7 @@ export interface Store {
 export interface MerchantOffer {
   id: string;
   requestId: string;
+  productId?: string;
   storeId: string;
   storeName: string;
   storePhone?: string;
@@ -151,6 +157,18 @@ export interface Product {
   barcode?: string;
   storeId: string;
   stock: number;
+  onHand?: number;
+  reserved?: number;
+  stockVisibility?: 'PRIVATE' | 'STATUS' | 'QUANTITY';
+  availability?: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
+  lowStockThreshold?: number;
+  wholesalePrice?: number | null;
+  variant?: string;
+  unit?: string;
+  hsn?: string;
+  gstRateBps?: number;
+  taxInclusive?: boolean;
+  pricePaise?: number;
   isActive: boolean;
   updatedAt: string;
   requiresPrescription?: boolean;
@@ -198,6 +216,7 @@ export interface Reservation {
   totalPrice: number;
   storeName: string;
   storeAddress: string;
+  storeMapsLink?: string;
   // Joined fields for UI convenience
   product?: Product;
   store?: Store;

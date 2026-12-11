@@ -25,7 +25,7 @@ export default function PrivacyPage() {
             <Shield className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900">Privacy Policy (Draft)</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Privacy Policy (Draft)</h1>
             <p className="text-xs text-slate-500">How NearStock handles user location and reservation data.</p>
           </div>
         </div>

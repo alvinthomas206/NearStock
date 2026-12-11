@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { availabilityOrder, getAvailability } from '@/lib/inventory';
 import { useApp } from '@/lib/store';
 import { ProductCard } from '@/components/customer/ProductCard';
 import { GoogleMapContainer } from '@/components/maps/GoogleMapContainer';
@@ -14,14 +15,14 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
+import Link from 'next/link';
 
 function SearchContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const initialCat = searchParams.get('category') || '';
 
-  const { products, stores, userLocation, searchRadius, updateSearchRadius } = useApp();
+  const { products, stores, userLocation, hasSearchLocation, searchRadius, updateSearchRadius, catalogStatus } = useApp();
 
   const [query, setQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState(initialCat);
@@ -30,16 +31,27 @@ function SearchContent() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [isStockRequestOpen, setIsStockRequestOpen] = useState(false);
 
+  useEffect(() => {
+    setQuery(initialQuery);
+    setSelectedCategory(initialCat);
+  }, [initialQuery, initialCat]);
+
+  const categories = Array.from(new Set([
+    ...products.filter((product) => product.isActive).map((product) => product.category),
+    ...(initialCat ? [initialCat] : []),
+  ])).filter(Boolean).sort();
+
   // Attach store details to products
   const productsWithStore = useMemo(() => {
-    return products.map((prod) => {
+    return products.filter((prod) => prod.isActive && prod.stockVisibility !== 'PRIVATE').map((prod) => {
       const store = stores.find((s) => s.id === prod.storeId);
+      if (!store || store.discoverable === false) return null;
       return {
         ...prod,
         store,
-        distanceKm: store?.distanceKm ?? 1.0,
+        distanceKm: store?.distanceKm ?? Infinity,
       };
-    });
+    }).filter((item): item is NonNullable<typeof item> => item !== null);
   }, [products, stores]);
 
   // Filter & Sort Products
@@ -53,28 +65,39 @@ function SearchContent() {
           p.brand?.toLowerCase().includes(query.toLowerCase());
 
         const matchesCat = !selectedCategory || p.category === selectedCategory;
-        const matchesStock = !inStockOnly || p.stock > 0;
-        const matchesDistance = (p.distanceKm ?? 0) <= searchRadius;
+        const matchesStock = !inStockOnly || getAvailability(p) !== 'OUT_OF_STOCK';
+        const matchesDistance = !hasSearchLocation || (p.distanceKm ?? Infinity) <= searchRadius;
 
         return matchesQuery && matchesCat && matchesStock && matchesDistance;
       })
       .sort((a, b) => {
         if (sortBy === 'distance') return (a.distanceKm ?? 0) - (b.distanceKm ?? 0);
         if (sortBy === 'price') return a.price - b.price;
-        if (sortBy === 'availability') return b.stock - a.stock;
+        if (sortBy === 'availability') return availabilityOrder(a, b);
         return 0;
       });
-  }, [productsWithStore, query, selectedCategory, inStockOnly, searchRadius, sortBy]);
+  }, [productsWithStore, query, selectedCategory, inStockOnly, searchRadius, sortBy, hasSearchLocation]);
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="space-y-5 pb-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Search nearby</h1>
+          <p className="mt-1 text-sm text-slate-600">{hasSearchLocation ? `Within ${searchRadius} km of ${userLocation.formattedAddress.split(',')[0]} by straight line.` : 'Set a search location to see distances to verified stores.'}</p>
+        </div>
+        <Link href="/onboarding" className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-teal hover:bg-teal-50">
+          Change location
+        </Link>
+      </div>
       {/* Header Search Input */}
-      <div className="space-y-3 bg-white p-4 rounded-3xl border border-slate-200 shadow-soft">
+      <div className="space-y-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
         <div className="flex gap-2">
           <Input
+            type="search"
+            aria-label="Search products"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search digital thermometer, cotton, etc..."
+            placeholder="Search products, brands, or categories"
             icon={<SearchIcon className="w-4 h-4 text-brand-teal" />}
           />
           <div className="flex bg-slate-100 p-1 rounded-xl">
@@ -84,7 +107,8 @@ function SearchContent() {
               className={`p-2 rounded-lg text-xs font-bold transition-all ${
                 viewMode === 'list' ? 'bg-white text-brand-navy shadow-xs' : 'text-slate-500'
               }`}
-              title="List View"
+              aria-label="List view"
+              aria-pressed={viewMode === 'list'}
             >
               <List className="w-4 h-4" />
             </button>
@@ -94,7 +118,8 @@ function SearchContent() {
               className={`p-2 rounded-lg text-xs font-bold transition-all ${
                 viewMode === 'map' ? 'bg-white text-brand-navy shadow-xs' : 'text-slate-500'
               }`}
-              title="Map View"
+              aria-label="Map view"
+              aria-pressed={viewMode === 'map'}
             >
               <Map className="w-4 h-4" />
             </button>
@@ -102,12 +127,13 @@ function SearchContent() {
         </div>
 
         {/* Filter Toolbar */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto pt-1 scrollbar-none text-xs">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              aria-pressed={inStockOnly}
               onClick={() => setInStockOnly(!inStockOnly)}
-              className={`px-3 py-1.5 rounded-full font-bold transition-colors border ${
+              className={`min-h-10 px-3 rounded-xl font-bold transition-colors border ${
                 inStockOnly
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                   : 'bg-slate-50 text-slate-600 border-slate-200'
@@ -117,9 +143,19 @@ function SearchContent() {
             </button>
 
             <select
+              aria-label="Product category"
+              value={selectedCategory}
+              onChange={(event) => setSelectedCategory(event.target.value)}
+              className="min-h-10 max-w-[13rem] rounded-xl border border-slate-200 bg-slate-50 px-3 text-slate-700"
+            >
+              <option value="">All categories</option>
+              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            </select>
+            <select
+              aria-label="Sort products"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="bg-slate-50 border border-slate-200 text-slate-700 font-semibold px-2.5 py-1.5 rounded-full focus:outline-none"
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="bg-slate-50 border border-slate-200 text-slate-700 font-semibold min-h-10 px-3 rounded-xl"
             >
               <option value="distance">Sort: Nearest</option>
               <option value="price">Sort: Price Low to High</option>
@@ -128,10 +164,13 @@ function SearchContent() {
 
             {/* Radius Selector up to 100 KM (Requirement 7) */}
             <select
+              aria-label="Search radius"
               value={searchRadius}
               onChange={(e) => updateSearchRadius(Number(e.target.value))}
-              className="bg-brand-tealLight border border-brand-teal/40 text-brand-navy font-black px-2.5 py-1.5 rounded-full focus:outline-none"
+              className="bg-brand-tealLight border border-brand-teal/40 text-brand-navy font-black min-h-10 px-3 rounded-xl"
             >
+              {![1, 2, 5, 10, 25, 50, 75, 100].includes(searchRadius) &&
+                <option value={searchRadius}>Radius: {searchRadius} km</option>}
               <option value={1}>Radius: 1 KM</option>
               <option value={2}>Radius: 2 KM</option>
               <option value={5}>Radius: 5 KM</option>
@@ -143,20 +182,28 @@ function SearchContent() {
             </select>
           </div>
 
-          <Badge variant="teal" className="shrink-0 bg-brand-navy text-white">
-            Active Radius: {searchRadius} km
-          </Badge>
+          {(query || selectedCategory || inStockOnly || sortBy !== 'distance') && (
+            <button type="button" onClick={() => {
+              setQuery('');
+              setSelectedCategory('');
+              setInStockOnly(false);
+              setSortBy('distance');
+            }} className="min-h-10 rounded-xl px-3 font-semibold text-brand-teal hover:bg-teal-50">
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
       {/* Main Content: Map or List */}
-      {viewMode === 'map' ? (
+      {catalogStatus === 'loading' ? (
+        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Loading nearby products…</p>
+      ) : catalogStatus === 'error' && !products.length ? (
+        <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">The catalogue is unavailable. Refresh the page to try again.</p>
+      ) : viewMode === 'map' ? (
         <div className="space-y-4">
-          <GoogleMapContainer
-            userLocation={userLocation}
-            radiusKm={searchRadius}
-            stores={stores}
-          />
+          {hasSearchLocation ? <GoogleMapContainer userLocation={userLocation} radiusKm={searchRadius} stores={stores} /> :
+            <Link href="/onboarding" className="block rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-brand-teal">Set your search location to view nearby pins</Link>}
 
           <div className="space-y-3">
             <h3 className="font-extrabold text-slate-900 text-sm">
@@ -185,12 +232,12 @@ function SearchContent() {
           ) : (
             <div className="bg-white p-6 rounded-3xl border border-slate-200 text-center space-y-4 shadow-soft">
               <div className="p-4 bg-amber-50 text-amber-600 rounded-full w-16 h-16 mx-auto flex items-center justify-center">
-                <Radio className="w-8 h-8 animate-pulse" />
+                <Radio className="w-8 h-8" />
               </div>
               <div className="space-y-1">
                 <h3 className="font-extrabold text-slate-900 text-base">No Local Stock Found</h3>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                  None of the pharmacies within {searchRadius} km currently list &quot;{query || 'this item'}&quot; in active stock.
+                  {hasSearchLocation ? `No products match your filters within ${searchRadius} km of your search location.` : 'No products match your filters.'} You can ask local stores for stock.
                 </p>
               </div>
 

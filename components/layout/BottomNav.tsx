@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Search, ShoppingBag, Radio, User } from 'lucide-react';
+import { Home, Search, ShoppingBag, Radio, Bookmark } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApp } from '@/lib/store';
 
@@ -32,12 +32,12 @@ export const BottomNav: React.FC = () => {
       icon: Radio,
       badge: activeRequestsCount > 0 ? activeRequestsCount : null,
     },
-    { label: 'Profile', href: '/profile', icon: User },
+    { label: 'Saved', href: '/saved-stores', icon: Bookmark },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 md:hidden bg-white border-t border-slate-200 z-50 px-2 py-2 shadow-card">
-      <div className="flex justify-around items-center max-w-md mx-auto">
+    <nav aria-label="Customer navigation" className="fixed inset-x-0 bottom-0 xl:hidden bg-white/95 backdrop-blur border-t border-slate-200 z-50 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-card">
+      <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive =
@@ -47,8 +47,9 @@ export const BottomNav: React.FC = () => {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'relative flex flex-col items-center py-1 px-3 rounded-xl transition-all duration-200',
+                'relative flex min-h-11 min-w-0 flex-col items-center justify-center px-1 py-1 rounded-xl transition-all duration-200',
                 isActive
                   ? 'text-brand-teal font-bold bg-brand-tealLight/50'
                   : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'

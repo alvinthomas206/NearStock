@@ -32,13 +32,14 @@ export const StockRequestModal: React.FC<StockRequestModalProps> = ({
     if (!productName.trim()) return;
 
     setIsSubmitting(true);
-    await createStockRequest({
-      productName,
-      quantity,
-      radiusKm,
-      notes,
-    });
-    setIsSubmitting(false);
+    try {
+      await createStockRequest({ productName, quantity, radiusKm, notes });
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Stock request could not be submitted.');
+      return;
+    } finally {
+      setIsSubmitting(false);
+    }
     setIsSuccess(true);
 
     setTimeout(() => {
@@ -57,7 +58,7 @@ export const StockRequestModal: React.FC<StockRequestModalProps> = ({
           <div>
             <h3 className="font-extrabold text-slate-900 text-lg">Smart Stock Request</h3>
             <p className="text-xs text-slate-500">
-              Notify all pharmacies within {radiusKm} km radius
+              Request stock from local merchants
             </p>
           </div>
         </div>

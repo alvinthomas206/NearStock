@@ -4,18 +4,23 @@ import React from 'react';
 import Link from 'next/link';
 import { useApp } from '@/lib/store';
 import { formatRelativeTime } from '@/lib/utils';
-import { Bell, CheckCircle2, ArrowLeft, CheckCheck } from 'lucide-react';
+import { Bell, ArrowLeft, CheckCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
 export default function NotificationsPage() {
-  const { notifications, markNotificationRead, markAllNotificationsRead } = useApp();
+  const { user, notifications, markNotificationRead, markAllNotificationsRead } = useApp();
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="mx-auto max-w-3xl space-y-4 pb-8">
+      {user?.role === 'MERCHANT' && (
+        <Link href="/merchant/overview" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-teal hover:underline">
+          <ArrowLeft size={16} aria-hidden="true" /> Back to merchant overview
+        </Link>
+      )}
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl flex items-center gap-2">
           <Bell className="w-5 h-5 text-brand-teal" />
           Notifications
         </h1>
@@ -38,8 +43,7 @@ export default function NotificationsPage() {
           {notifications.map((notif) => (
             <Card
               key={notif.id}
-              onClick={() => markNotificationRead(notif.id)}
-              className={`p-4 transition-all border ${
+              className={`p-4 border ${
                 notif.read ? 'bg-white border-slate-100 opacity-80' : 'bg-brand-tealLight/30 border-brand-teal/40 font-medium'
               }`}
             >
@@ -55,6 +59,18 @@ export default function NotificationsPage() {
                   <span className="w-2.5 h-2.5 bg-brand-teal rounded-full shrink-0 mt-1" />
                 )}
               </div>
+              {(notif.linkUrl || !notif.read) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {notif.linkUrl?.startsWith('/') && !notif.linkUrl.startsWith('//') && (
+                    <Link href={notif.linkUrl} onClick={() => !notif.read && markNotificationRead(notif.id)} className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-brand-teal hover:bg-teal-50">
+                      View details
+                    </Link>
+                  )}
+                  {!notif.read && (
+                    <Button size="sm" variant="ghost" onClick={() => markNotificationRead(notif.id)}>Mark read</Button>
+                  )}
+                </div>
+              )}
             </Card>
           ))}
         </div>

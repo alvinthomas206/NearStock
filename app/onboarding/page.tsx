@@ -1,124 +1,80 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft, ArrowRight, MapPin } from 'lucide-react';
 import { Logo } from '@/components/ui/logo';
 import { Button } from '@/components/ui/button';
 import { LocationAutocomplete } from '@/components/maps/LocationAutocomplete';
-import { MapPin, Navigation, Sliders, ArrowRight } from 'lucide-react';
 import { useApp } from '@/lib/store';
-import { LocationCoordinates } from '@/lib/types';
+import type { LocationCoordinates } from '@/lib/types';
+
+const radii = [1, 2, 5, 10, 25, 50, 75, 100];
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { userLocation, updateLocation, searchRadius, updateSearchRadius } = useApp();
-  const [selectedLocation, setSelectedLocation] = useState<LocationCoordinates>(userLocation);
-  const [radius, setRadius] = useState<number>(searchRadius || 5);
-
-  const handleSave = () => {
-    updateLocation(selectedLocation);
-    updateSearchRadius(radius);
-    router.push('/dashboard');
-  };
+  const { userLocation, hasSearchLocation, updateLocation, searchRadius, updateSearchRadius } = useApp();
+  const [draftLocation, setDraftLocation] = useState<LocationCoordinates | null>();
+  const [draftRadius, setDraftRadius] = useState<number>();
+  const location = draftLocation === undefined ? (hasSearchLocation ? userLocation : null) : draftLocation;
+  const radius = draftRadius ?? searchRadius;
 
   return (
-    <div className="flex flex-col min-h-[750px] justify-between p-4 py-6">
-      <div>
-        <div className="mb-6">
-          <Logo size="md" showTagline />
-        </div>
-
-        <div className="space-y-1 mb-6">
-          <h2 className="text-2xl font-black text-brand-navy">Set Pickup Location</h2>
-          <p className="text-xs text-slate-500">
-            NearStock calculates real-time pharmacy distances and stock availability based on your location.
-          </p>
-        </div>
-
-        {/* Location Selector */}
-        <div className="space-y-5">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-soft space-y-3">
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase">
-              <MapPin className="w-4 h-4 text-brand-teal" />
-              <span>Search Locality or Address</span>
-            </label>
-
-            <LocationAutocomplete
-              defaultValue={selectedLocation.formattedAddress}
-              onSelectLocation={(loc) => setSelectedLocation(loc)}
-            />
-
-            <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600 border border-slate-100 flex items-start gap-2">
-              <Navigation className="w-4 h-4 text-brand-teal shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold text-slate-800 block">Selected Address:</span>
-                <span className="text-slate-600 leading-tight block mt-0.5">
-                  {selectedLocation.formattedAddress}
-                </span>
-              </div>
-            </div>
+    <main className="grid min-h-[100dvh] place-items-center bg-slate-100 px-3 py-4 sm:px-6 sm:py-10">
+      <div className="grid w-full max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm md:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
+        <aside className="flex flex-col justify-between gap-5 bg-gradient-to-br from-brand-navy to-teal-950 p-5 text-white sm:p-8 md:p-10">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Logo size="sm" />
+            <Link href="/search" className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-teal-100 hover:bg-white/10">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to search
+            </Link>
           </div>
+          <div className="md:pb-3">
+            <h1 className="max-w-sm text-3xl font-bold tracking-tight sm:text-4xl">Where are you shopping?</h1>
+            <p className="mt-2 max-w-xs text-sm leading-relaxed text-teal-50/90">Choose a starting point to see straight-line distances to verified stores.</p>
+          </div>
+        </aside>
 
-          {/* Search Radius Options (Requirement 7: Max 100 KM) */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-soft space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase">
-                <Sliders className="w-4 h-4 text-brand-teal" />
-                <span>Search Radius (Max 100 KM)</span>
-              </label>
-              <span className="text-sm font-black text-brand-teal bg-brand-tealLight px-2.5 py-0.5 rounded-full">
-                {radius} km
-              </span>
+        <div className="min-w-0 space-y-6 p-4 sm:p-7 md:p-8">
+          <section aria-labelledby="search-location-title" className="space-y-3">
+            <h2 id="search-location-title" className="text-lg font-semibold text-slate-900">Search location</h2>
+            <LocationAutocomplete onSelectLocation={setDraftLocation} />
+            <div role="status" className="flex min-h-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <MapPin className="shrink-0 text-brand-teal" size={17} aria-hidden="true" />
+              <span className="break-words">{location?.formattedAddress || 'No location selected'}</span>
             </div>
+          </section>
 
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 pt-1">
-              {[1, 2, 5, 10, 25, 50, 75, 100].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRadius(r)}
-                  className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all border ${
-                    radius === r
-                      ? 'bg-brand-teal text-white border-brand-teal shadow-xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {r}k
+          <fieldset className="space-y-3 border-t border-slate-200 pt-3">
+            <legend className="pr-3 font-semibold text-slate-900">Search radius</legend>
+            <div className="grid grid-cols-4 gap-1.5">
+              {radii.map((value) => (
+                <button key={value} type="button" aria-pressed={radius === value} onClick={() => setDraftRadius(value)}
+                  className={`min-h-11 rounded-xl border px-1 text-sm font-medium ${radius === value ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-teal-50'}`}>
+                  {value} km
                 </button>
               ))}
             </div>
+            <label htmlFor="search-radius" className="flex justify-between text-sm text-slate-600">
+              Custom radius <span className="font-semibold text-brand-teal">{radius} km</span>
+            </label>
+            <input id="search-radius" type="range" min={1} max={100} step={1} value={radius}
+              onChange={(event) => setDraftRadius(Number(event.target.value))}
+              className="h-7 w-full cursor-pointer accent-brand-teal" />
+          </fieldset>
 
-            <input
-              type="range"
-              min={1}
-              max={100}
-              step={1}
-              value={radius}
-              onChange={(e) => setRadius(Math.min(100, Math.max(1, Number(e.target.value))))}
-              className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-brand-teal mt-2"
-            />
-
-            <div className="flex justify-between text-[10px] text-slate-400 font-semibold px-1">
-              <span>1 km</span>
-              <span>25 km</span>
-              <span>50 km</span>
-              <span>100 km (Max)</span>
-            </div>
-          </div>
+          <Button type="button" variant="teal" size="lg" className="w-full" disabled={!location}
+            onClick={() => {
+              if (!location) return;
+              updateLocation(location);
+              updateSearchRadius(radius);
+              router.push('/search');
+            }}>
+            Search nearby <ArrowRight size={18} aria-hidden="true" />
+          </Button>
         </div>
       </div>
-
-      <div className="pt-6 border-t border-slate-100">
-        <Button
-          variant="teal"
-          size="lg"
-          onClick={handleSave}
-          className="w-full gap-2 shadow-lg"
-        >
-          <span>Confirm Location & Start Searching</span>
-          <ArrowRight className="w-4 h-4" />
-        </Button>
-      </div>
-    </div>
+    </main>
   );
 }

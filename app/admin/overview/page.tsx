@@ -12,12 +12,15 @@ import { ShieldCheck, CheckCircle2, XCircle, LogOut, Store, ArrowLeft } from 'lu
 
 export default function AdminOverviewPage() {
   const router = useRouter();
-  const { stores, updateMerchantStatus, user, logout } = useApp();
+  const { stores, updateMerchantStatus, user, logout, isLoaded } = useApp();
 
   const handleLogout = () => {
     logout();
     router.push('/');
   };
+
+  if (!isLoaded) return <p className="p-6">Checking administrator access…</p>;
+  if (user?.role !== 'ADMIN') return <p className="p-6">Administrator access required.</p>;
 
   return (
     <div className="min-h-screen bg-[#F5F9FC] p-6 space-y-6 max-w-5xl mx-auto">
@@ -46,8 +49,8 @@ export default function AdminOverviewPage() {
         <h2 className="text-lg font-black text-slate-900">Registered Stores Applications</h2>
 
         <div className="grid grid-cols-1 gap-4">
-          {stores.map((store) => {
-            const currentStatus = store.status || 'APPROVED';
+          {stores.filter((store) => store.ownerId).map((store) => {
+            const currentStatus = store.status || 'PENDING';
             return (
               <Card key={store.id} className="p-5 space-y-4 bg-white border-slate-200">
                 <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -71,18 +74,21 @@ export default function AdminOverviewPage() {
                   </span>
 
                   <div className="flex items-center gap-2">
-                    {currentStatus !== 'APPROVED' && (
+                    {(
                       <Button
                         size="sm"
                         variant="teal"
                         onClick={async () => {
-                          await updateMerchantStatus(store.ownerId, 'APPROVED');
-                          alert(`${store.name} has been APPROVED and is now visible to customers.`);
+                          try {
+                            await updateMerchantStatus(store.ownerId, 'APPROVED');
+                          } catch (error) {
+                            alert(error instanceof Error ? error.message : 'Decision could not be saved.');
+                          }
                         }}
                         className="gap-1 font-bold"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        Approve Store
+                        {currentStatus === 'APPROVED' ? 'Verify Approval' : 'Approve Store'}
                       </Button>
                     )}
 
@@ -91,8 +97,11 @@ export default function AdminOverviewPage() {
                         size="sm"
                         variant="danger"
                         onClick={async () => {
-                          await updateMerchantStatus(store.ownerId, 'REJECTED');
-                          alert(`${store.name} has been REJECTED.`);
+                          try {
+                            await updateMerchantStatus(store.ownerId, 'REJECTED');
+                          } catch (error) {
+                            alert(error instanceof Error ? error.message : 'Decision could not be saved.');
+                          }
                         }}
                         className="gap-1 font-bold"
                       >

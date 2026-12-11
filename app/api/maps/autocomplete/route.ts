@@ -1,41 +1,22 @@
 import { NextResponse } from 'next/server';
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const input = searchParams.get('input') || '';
-
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-
-  if (apiKey && !apiKey.includes('DemoKey')) {
-    try {
-      const res = await fetch(
-        `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
-          input
-        )}&types=geocode&key=${apiKey}`
-      );
-      const data = await res.json();
-      return NextResponse.json(data);
-    } catch (e: any) {
-      console.warn('Google Maps Autocomplete API fallback:', e);
-    }
+  const value = new URL(request.url).searchParams.get('input')?.trim() ?? '';
+  if (value.length < 3 || value.length > 250) {
+    return NextResponse.json({ error: 'Enter a location between 3 and 250 characters.' }, { status: 400 });
   }
-
-  // Graceful Fallback predictions
-  return NextResponse.json({
-    status: 'OK',
-    predictions: [
-      {
-        description: 'MG Road Metro Station, Central City, Bengaluru 560001',
-        place_id: 'ChIJgUb9-kWwrjsRgySymo16Z1g',
-      },
-      {
-        description: 'Koramangala 5th Block, 80 Feet Road, Bengaluru 560095',
-        place_id: 'ChIJgUb9-kWwrjsRgySymo16Z2h',
-      },
-      {
-        description: 'Indiranagar 100 Feet Road, Bengaluru 560038',
-        place_id: 'ChIJgUb9-kWwrjsRgySymo16Z3i',
-      },
-    ],
-  });
+  const key = process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  if (!key) return NextResponse.json({ error: 'Address search is not configured. Use a Maps Share link.' }, { status: 503 });
+  const query = new URLSearchParams({ input: value, key });
+  try {
+    const result = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${query}`, {
+      signal: AbortSignal.timeout(6000), cache: 'no-store',
+    });
+    if (!result.ok) throw new Error('Upstream request failed');
+    const data = await result.json();
+    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') throw new Error('Google did not return locations');
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json({ error: 'Google address lookup is unavailable. Use a Maps Share link.' }, { status: 502 });
+  }
 }

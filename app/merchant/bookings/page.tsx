@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useApp } from '@/lib/store';
 import { formatCurrency, formatDateTime, formatPaiseToRupees } from '@/lib/utils';
 import { ClipboardList, QrCode, Phone, CheckCircle2, Clock, XCircle, AlertCircle } from 'lucide-react';
@@ -32,12 +33,13 @@ export default function MerchantBookingsPage() {
     { label: 'Completed', value: 'COMPLETED' },
     { label: 'Cancelled', value: 'CANCELLED' },
     { label: 'Expired', value: 'EXPIRED' },
+    { label: 'Rejected', value: 'REJECTED' },
   ];
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
       <div>
-        <h1 className="text-2xl font-black text-slate-900">Merchant Bookings & Pickup Fulfillment</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Merchant Bookings & Pickup Fulfillment</h1>
         <p className="text-xs text-slate-500">
           View customer reservations, fee payment status, pickup deadlines, and verify pickup passcode.
         </p>
@@ -69,7 +71,6 @@ export default function MerchantBookingsPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-extrabold text-slate-900 text-base">{res.productName || res.product?.name}</span>
-                    <Badge variant="teal" className="font-mono font-black">{res.pickupCode}</Badge>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Customer Name: <strong className="text-slate-800">{res.customerName || 'Customer'}</strong>
@@ -122,7 +123,7 @@ export default function MerchantBookingsPage() {
                 </div>
 
                 <div>
-                  <span className="text-slate-400 font-bold block uppercase text-[10px]">Reserved Until</span>
+                  <span className="text-slate-400 font-bold block uppercase text-[10px]">{res.status === 'PENDING' ? 'Respond by' : 'Reserved until'}</span>
                   <span className="text-slate-700 font-semibold">{formatDateTime(res.pickupExpiresAt || res.expiresAt)}</span>
                 </div>
 
@@ -138,7 +139,13 @@ export default function MerchantBookingsPage() {
               </div>
 
               {/* Status Update Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                {res.status === 'PENDING' && (
+                  <>
+                    <Button size="sm" variant="teal" onClick={() => updateReservationStatus(res.id, 'CONFIRMED')}>Confirm and hold stock</Button>
+                    <Button size="sm" variant="outline" onClick={() => updateReservationStatus(res.id, 'REJECTED')}>Reject request</Button>
+                  </>
+                )}
                 {res.status === 'CONFIRMED' && (
                   <Button
                     size="sm"
@@ -152,10 +159,19 @@ export default function MerchantBookingsPage() {
                 )}
 
                 {res.status === 'READY_FOR_PICKUP' && (
+                  <Link href={`/merchant/pos?pickup=${encodeURIComponent(res.id)}`}
+                    className="inline-flex min-h-9 items-center rounded-xl bg-brand-teal px-3 text-xs font-bold text-white hover:bg-brand-tealHover">
+                    Bill at POS
+                  </Link>
+                )}
+                {res.status === 'READY_FOR_PICKUP' && (
                   <Button
                     size="sm"
                     variant="teal"
-                    onClick={() => updateReservationStatus(res.id, 'COMPLETED')}
+                    onClick={() => {
+                      const code = window.prompt('Enter the customer pickup code');
+                      if (code) void updateReservationStatus(res.id, 'COMPLETED', code);
+                    }}
                     className="gap-1 text-xs bg-emerald-600 hover:bg-emerald-700 font-bold"
                   >
                     <CheckCircle2 className="w-4 h-4" />

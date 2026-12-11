@@ -1,24 +1,16 @@
-import { initializeApp, cert, getApps } from 'firebase-admin/app';
+import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   INITIAL_STORES,
   INITIAL_PRODUCTS,
 } from '../lib/mock-data';
 
-// Initialize Firebase Admin
-if (!getApps().length) {
-  try {
-    initializeApp({
-      credential: cert({
-        projectId: process.env.FIREBASE_PROJECT_ID || 'nearstock-demo',
-        clientEmail: process.env.FIREBASE_CLIENT_EMAIL || 'demo@nearstock-demo.iam.gserviceaccount.com',
-        privateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
-      }),
-    });
-  } catch (e) {
-    console.warn('Firebase Admin fallback init for seed script:', e);
-  }
+const emulator = process.env.FIRESTORE_EMULATOR_HOST ?? '';
+const projectId = process.env.FIREBASE_PROJECT_ID ?? '';
+if (!/^(127\.0\.0\.1|localhost):[0-9]+$/.test(emulator) || !projectId.startsWith('demo-')) {
+  throw new Error('Demo data can only be seeded into a local Firestore emulator with a demo- project ID.');
 }
+if (!getApps().length) initializeApp({ projectId });
 
 async function seedDatabase() {
   console.log('🚀 Starting NearStock Store & Product Catalog Seeding...');
@@ -42,7 +34,8 @@ async function seedDatabase() {
 
     console.log('✅ NearStock Catalog Seeding Completed Successfully!');
   } catch (error) {
-    console.error('❌ Error Seeding Database:', error);
+    console.error('Demo seeding failed:', error);
+    process.exitCode = 1;
   }
 }
 

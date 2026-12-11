@@ -8,6 +8,7 @@ import { ShoppingBag, Clock, Navigation, QrCode, XCircle } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { shortMapsLink } from '@/lib/maps';
 import { useApp } from '@/lib/store';
 
 interface ReservationCardProps {
@@ -15,7 +16,7 @@ interface ReservationCardProps {
 }
 
 export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation }) => {
-  const { cancelReservation } = useApp();
+  const { cancelReservation, stores } = useApp();
 
   const productName = reservation.productName || reservation.product?.name || 'Item Reservation';
   const unitPrice = reservation.unitPrice ?? reservation.product?.price ?? 0;
@@ -30,16 +31,14 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation })
     CONFIRMED: 'teal',
     READY_FOR_PICKUP: 'success',
     COMPLETED: 'default',
+    REJECTED: 'danger',
     CANCELLED: 'danger',
     EXPIRED: 'danger',
   };
 
-  const openDirections = () => {
-    if (reservation.store) {
-      const url = `https://www.google.com/maps/dir/?api=1&destination=${reservation.store.lat},${reservation.store.lng}`;
-      window.open(url, '_blank');
-    }
-  };
+  const mapsLink = shortMapsLink(reservation.storeMapsLink ??
+    stores.find((store) => store.id === reservation.storeId && store.locationVerifiedAt)?.googleMapsLink ?? '');
+  const openDirections = () => { if (mapsLink) window.open(mapsLink, '_blank', 'noopener,noreferrer'); };
 
   return (
     <Card className="p-4 border-l-4 border-l-brand-teal hover:border-brand-teal transition-all">
@@ -76,7 +75,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation })
           <span className="text-[10px] text-slate-400 font-bold block uppercase">Pickup Pass Code</span>
           <span className="text-sm font-black text-brand-teal tracking-widest flex items-center justify-end gap-1">
             <QrCode className="w-3.5 h-3.5" />
-            {reservation.pickupCode}
+            {reservation.pickupCode || 'Awaiting confirmation'}
           </span>
         </div>
       </div>
@@ -92,7 +91,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation })
       {(reservation.status === 'CONFIRMED' || reservation.status === 'READY_FOR_PICKUP') && !expired && (
         <div className="flex items-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-lg mb-3 border border-emerald-200">
           <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Pickup Deadline Active: 120-min store pickup window open.</span>
+          <span>Pickup window open until {new Date(pickupExpiryDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</span>
         </div>
       )}
 
@@ -104,7 +103,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation })
           </Button>
         </Link>
 
-        {reservation.store && (
+        {mapsLink && (
           <Button size="sm" variant="teal" onClick={openDirections} className="gap-1 text-xs">
             <Navigation className="w-3.5 h-3.5" />
             Directions
@@ -115,7 +114,7 @@ export const ReservationCard: React.FC<ReservationCardProps> = ({ reservation })
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => cancelReservation(reservation.id)}
+            onClick={() => { void cancelReservation(reservation.id).catch((error: Error) => window.alert(error.message)); }}
             className="text-rose-600 hover:bg-rose-50 p-2"
             title="Cancel Reservation"
           >

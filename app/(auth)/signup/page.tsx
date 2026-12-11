@@ -62,7 +62,7 @@ export default function SignUpSelectionPage() {
   };
 
   return (
-    <div className="flex flex-col min-h-[600px] justify-between p-6 max-w-md mx-auto">
+    <div className="mx-auto flex w-full max-w-lg flex-col justify-between p-6 sm:p-10">
       <div>
         {/* Top Header */}
         <div className="flex items-center justify-between mb-6">
@@ -96,7 +96,7 @@ export default function SignUpSelectionPage() {
                   </div>
                   <div>
                     <h3 className="font-extrabold text-slate-900 text-base">Customer Account</h3>
-                    <p className="text-xs text-slate-500">Find nearby stock, reserve items & request medicines.</p>
+                    <p className="text-xs text-slate-500">Find nearby stock, reserve items & request products.</p>
                   </div>
                 </div>
                 <ArrowRight className="w-5 h-5 text-slate-400 group-hover:text-brand-teal shrink-0" />
@@ -139,7 +139,7 @@ export default function SignUpSelectionPage() {
 
             <div className="space-y-1">
               <h2 className="text-xl font-black text-brand-navy">Customer Sign Up</h2>
-              <p className="text-xs text-slate-500">Create your customer account using Firebase Auth.</p>
+              <p className="text-xs text-slate-500">Create an account to reserve products and track your requests.</p>
             </div>
 
             {error && (

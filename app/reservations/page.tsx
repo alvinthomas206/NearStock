@@ -37,7 +37,7 @@ export default function ReservationsListPage() {
   );
 
   const pastReservations = reservations.filter(
-    (r) => r.status === 'COMPLETED' || r.status === 'CANCELLED' || r.status === 'EXPIRED'
+    (r) => r.status === 'COMPLETED' || r.status === 'CANCELLED' || r.status === 'EXPIRED' || r.status === 'REJECTED'
   );
 
   const displayedList = tab === 'active' ? activeReservations : pastReservations;
@@ -45,8 +45,8 @@ export default function ReservationsListPage() {
   return (
     <div className="space-y-4 pb-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl flex items-center gap-2">
           <ShoppingBag className="w-5 h-5 text-brand-teal" />
           My Reservations
         </h1>

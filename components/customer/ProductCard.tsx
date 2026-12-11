@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { availabilityLabel, getAvailability } from '@/lib/inventory';
 import { Product } from '@/lib/types';
 import { formatCurrency, formatDistanceKm } from '@/lib/utils';
 import { MapPin, ShoppingBag, ShieldAlert, CheckCircle2, XCircle } from 'lucide-react';
@@ -15,8 +16,8 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
-  const isAvailable = product.stock > 0;
-  const isLowStock = product.stock > 0 && product.stock <= 3;
+  const isAvailable = getAvailability(product) !== 'OUT_OF_STOCK';
+  const isLowStock = getAvailability(product) === 'LOW_STOCK';
 
   return (
     <Card className="p-4 hover:border-brand-teal/40 transition-all flex flex-col justify-between">
@@ -26,6 +27,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
           {product.image ? (
             <Image
               src={product.image}
+              unoptimized
+              referrerPolicy="no-referrer"
               alt={product.name}
               fill
               className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -49,7 +52,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
             {isAvailable ? (
               <Badge variant={isLowStock ? 'warning' : 'success'} className="shadow-sm">
                 <CheckCircle2 className="w-3 h-3 mr-1" />
-                {product.stock} in stock
+                {availabilityLabel(product)}
               </Badge>
             ) : (
               <Badge variant="danger" className="shadow-sm">

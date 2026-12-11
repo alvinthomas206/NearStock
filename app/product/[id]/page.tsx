@@ -4,6 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
+import { availabilityLabel, getAvailability } from '@/lib/inventory';
+import { shortMapsLink } from '@/lib/maps';
 import { useApp } from '@/lib/store';
 import { formatCurrency, formatDistanceKm } from '@/lib/utils';
 import {
@@ -43,14 +45,10 @@ export default function ProductDetailPage() {
   }
 
   const store = stores.find((s) => s.id === product.storeId);
-  const isAvailable = product.stock > 0;
+  const isAvailable = getAvailability(product) !== 'OUT_OF_STOCK';
 
-  const openDirections = () => {
-    if (store) {
-      const url = `https://www.google.com/maps/dir/?api=1&destination=${store.lat},${store.lng}`;
-      window.open(url, '_blank');
-    }
-  };
+  const mapsLink = store?.locationVerifiedAt ? shortMapsLink(store.googleMapsLink ?? '') : null;
+  const openDirections = () => { if (mapsLink) window.open(mapsLink, '_blank', 'noopener,noreferrer'); };
 
   return (
     <div className="space-y-4 pb-8">
@@ -69,7 +67,9 @@ export default function ProductDetailPage() {
       {/* Main Image Banner */}
       <div className="relative w-full h-56 bg-white rounded-3xl overflow-hidden border border-slate-200 shadow-soft">
         {product.image ? (
-          <Image src={product.image} alt={product.name} fill className="object-contain p-4" />
+          <Image src={product.image}
+              unoptimized
+              referrerPolicy="no-referrer" alt={product.name} fill className="object-contain p-4" />
         ) : (
           <div className="flex items-center justify-center h-full text-slate-400">No Image</div>
         )}
@@ -87,7 +87,7 @@ export default function ProductDetailPage() {
       <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-soft space-y-3">
         <div className="flex items-start justify-between">
           <div>
-            <h1 className="text-xl font-black text-slate-900 leading-snug">{product.name}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl leading-snug">{product.name}</h1>
             {product.brand && (
               <p className="text-xs text-slate-400 font-semibold mt-0.5">Brand: {product.brand}</p>
             )}
@@ -112,7 +112,7 @@ export default function ProductDetailPage() {
           {isAvailable ? (
             <Badge variant="success" className="px-3 py-1 text-xs">
               <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-              {product.stock} units in stock
+              {availabilityLabel(product)}
             </Badge>
           ) : (
             <Badge variant="danger" className="px-3 py-1 text-xs">
@@ -152,7 +152,7 @@ export default function ProductDetailPage() {
               <Phone className="w-3.5 h-3.5 text-slate-500" />
               Call Pharmacy
             </a>
-            <Button size="sm" variant="outline" onClick={openDirections} className="gap-1.5 text-xs">
+            <Button size="sm" variant="outline" onClick={openDirections} disabled={!mapsLink} className="gap-1.5 text-xs">
               <Navigation className="w-3.5 h-3.5 text-brand-teal" />
               Directions
             </Button>
@@ -186,7 +186,7 @@ export default function ProductDetailPage() {
             )
             .map((compProd) => {
               const compStore = stores.find((s) => s.id === compProd.storeId);
-              const compAvailable = compProd.stock > 0;
+              const compAvailable = getAvailability(compProd) !== 'OUT_OF_STOCK';
               return (
                 <div
                   key={compProd.id}
@@ -198,7 +198,7 @@ export default function ProductDetailPage() {
                     </span>
                     <span className="text-[10px] text-slate-500 block">
                       {compProd.brand ? `${compProd.brand} • ` : ''}
-                      {formatDistanceKm(compStore?.distanceKm)} away
+                      {formatDistanceKm(compStore?.distanceKm)}
                     </span>
                   </div>
 
@@ -212,7 +212,7 @@ export default function ProductDetailPage() {
                           compAvailable ? 'text-emerald-600' : 'text-rose-500'
                         }`}
                       >
-                        {compAvailable ? `${compProd.stock} in stock` : 'Out of Stock'}
+                        {availabilityLabel(compProd)}
                       </span>
                     </div>
 
@@ -243,7 +243,7 @@ export default function ProductDetailPage() {
             className="w-full gap-2 shadow-lg"
           >
             <ShoppingBag className="w-4 h-4" />
-            <span>{isAvailable ? 'Reserve for Pickup (Hold 30 Mins)' : 'Item Out of Stock'}</span>
+            <span>{isAvailable ? 'Request pickup reservation' : 'Item Out of Stock'}</span>
           </Button>
         </Link>
       </div>

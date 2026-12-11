@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { getAvailability } from '@/lib/inventory';
 import { useApp } from '@/lib/store';
 import { ProductCard } from '@/components/customer/ProductCard';
 import { StoreCard } from '@/components/customer/StoreCard';
@@ -11,10 +12,7 @@ import { StockRequestModal } from '@/components/customer/StockRequestModal';
 import {
   Search,
   SlidersHorizontal,
-  Pill,
-  Thermometer,
   Sparkles,
-  HeartPulse,
   Radio,
   MapPin,
   ChevronRight,
@@ -26,7 +24,7 @@ import { Input } from '@/components/ui/input';
 
 export default function CustomerDashboardPage() {
   const router = useRouter();
-  const { products, stores, reservations, user, isLoaded, userLocation, searchRadius } = useApp();
+  const { products, stores, reservations, user, isLoaded, userLocation, hasSearchLocation, searchRadius } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [isStockRequestOpen, setIsStockRequestOpen] = useState(false);
 
@@ -50,10 +48,9 @@ export default function CustomerDashboardPage() {
   );
 
   const categories = [
-    { name: 'All Products', icon: Sparkles, cat: '' },
-    { name: 'Medical Devices', icon: Thermometer, cat: 'Medical Devices' },
-    { name: 'Emergency & Aid', icon: HeartPulse, cat: 'Emergency & First Aid' },
-    { name: 'Medicines', icon: Pill, cat: 'Medicines' },
+    { name: 'All products', icon: Sparkles, cat: '' },
+    ...Array.from(new Set(products.filter((product) => product.isActive).map((product) => product.category)))
+      .filter(Boolean).sort().map((category) => ({ name: category, icon: ShoppingBag, cat: category })),
   ];
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -66,31 +63,28 @@ export default function CustomerDashboardPage() {
   return (
     <div className="space-y-8">
       {/* Welcome Banner + Search */}
-      <div className="bg-gradient-to-r from-brand-navy to-slate-700 rounded-3xl p-8 text-white relative overflow-hidden shadow-card">
+      <div className="bg-gradient-to-r from-brand-navy to-slate-700 rounded-3xl p-5 text-white sm:p-8 relative overflow-hidden shadow-card">
         {/* Decorative circles */}
         <div className="absolute -top-12 -right-12 w-48 h-48 bg-brand-teal/20 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute -bottom-8 left-24 w-32 h-32 bg-white/5 rounded-full blur-xl pointer-events-none" />
 
         <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 bg-emerald-950/70 px-3 py-1 rounded-md border border-emerald-500/30 mb-3">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Pharmacy Network Live
-          </span>
-
           <h1 className="text-3xl font-black leading-tight mb-1">
-            Welcome back, {user?.name?.split(' ')[0] || 'there'} 👋
+            {user?.name ? `Welcome, ${user.name.split(' ')[0]}` : 'Find products near you'}
           </h1>
           <p className="text-slate-300 text-sm mb-5">
-            Find medicines & stock nearby in minutes. Within{' '}
-            <span className="text-brand-teal font-bold">{searchRadius} km</span> of{' '}
-            {userLocation.formattedAddress.split(',')[0]}.
+            {hasSearchLocation
+              ? `Browse within ${searchRadius} km of ${userLocation.formattedAddress.split(',')[0]}.`
+              : 'Set your location to see distances to nearby stores.'}
           </p>
 
-          <form onSubmit={handleSearchSubmit} className="flex gap-3 max-w-xl">
+          <form onSubmit={handleSearchSubmit} className="flex flex-wrap gap-2 max-w-xl sm:flex-nowrap">
             <Input
+              type="search"
+              aria-label="Search nearby products"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search thermometer, cotton roll, paracetamol..."
+              placeholder="Search products or brands"
               icon={<Search className="w-4 h-4 text-brand-teal" />}
               className="bg-white text-slate-900 shadow-md h-11"
             />
@@ -113,7 +107,7 @@ export default function CustomerDashboardPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Nearby Stores', value: stores.length, icon: MapPin, color: 'text-blue-600 bg-blue-50' },
-          { label: 'Products Available', value: products.filter(p => p.stock > 0).length, icon: TrendingUp, color: 'text-emerald-600 bg-emerald-50' },
+          { label: 'Products Available', value: products.filter(p => getAvailability(p) !== 'OUT_OF_STOCK').length, icon: TrendingUp, color: 'text-emerald-600 bg-emerald-50' },
           { label: 'Active Reservations', value: activeReservations.length, icon: ShoppingBag, color: 'text-amber-600 bg-amber-50' },
           { label: 'Search Radius', value: `${searchRadius} km`, icon: Radio, color: 'text-brand-teal bg-brand-tealLight' },
         ].map(({ label, value, icon: Icon, color }) => (
@@ -200,7 +194,7 @@ export default function CustomerDashboardPage() {
               Can&apos;t find an item nearby?
             </div>
             <p className="text-xs text-slate-600 mb-4">
-              Broadcast a Smart Request to all pharmacies within {searchRadius} km.
+              Ask participating local stores whether they have what you need.
             </p>
             <Button
               variant="teal"
@@ -217,7 +211,7 @@ export default function CustomerDashboardPage() {
             <div className="flex items-center justify-between">
               <h2 className="font-extrabold text-slate-900 text-base flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-brand-teal" />
-                Nearby Pharmacies
+                Nearby stores
               </h2>
             </div>
             <div className="space-y-3">

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/lib/store';
@@ -20,11 +20,42 @@ import {
   Store,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { updateCustomerName } from '@/lib/firebase/services';
+import { CustomerConnect } from '@/components/CustomerConnect';
 import { Card } from '@/components/ui/card';
+
+function EditCustomerName({ name }: { name: string }) {
+  const [value, setValue] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    try {
+      await updateCustomerName(value);
+      setMessage('Display name saved.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not save your profile.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Card className="p-4"><form onSubmit={save} className="space-y-3">
+    <label className="block text-sm font-semibold">Display name
+      <Input required maxLength={160} value={value} onChange={(event) => setValue(event.target.value)} />
+    </label>
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="submit" size="sm" isLoading={busy} disabled={!value.trim() || value.trim() === name}>Save name</Button>
+      {message && <p role="status" className="text-sm text-slate-700">{message}</p>}
+    </div>
+  </form></Card>;
+}
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { user, userLocation, searchRadius, logout } = useApp();
+  const { user, userLocation, hasSearchLocation, searchRadius, logout } = useApp();
 
   const handleLogout = () => {
     logout();
@@ -39,10 +70,10 @@ export default function ProfilePage() {
         </div>
         <h2 className="text-xl font-extrabold text-slate-900">Sign In Required</h2>
         <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-          Please sign in to access your personal profile, active reservations, and saved pharmacy locations.
+          Please sign in to access your personal profile, active reservations, and saved stores.
         </p>
         <div className="pt-2 flex justify-center gap-3">
-          <Link href="/">
+          <Link href="/login">
             <Button variant="teal" size="md">
               Sign In / Register
             </Button>
@@ -68,6 +99,11 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {user.role === 'CUSTOMER' && <>
+        <EditCustomerName key={`name-${user.id}`} name={user.name} />
+        <CustomerConnect key={`connect-${user.id}`} />
+      </>}
+
       {/* Location & Radius Card */}
       <Card className="p-4 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -80,7 +116,7 @@ export default function ProfilePage() {
           </Link>
         </div>
         <p className="text-xs text-slate-600 font-medium leading-tight">
-          {userLocation.formattedAddress}
+          {hasSearchLocation ? userLocation.formattedAddress : 'No search location set'}
         </p>
         <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
           <span>Search Distance Limit:</span>
@@ -98,7 +134,7 @@ export default function ProfilePage() {
         >
           <div className="flex items-center gap-3 text-slate-800 font-bold">
             <ShoppingBag className="w-4 h-4 text-brand-teal" />
-            <span>Active Reservations & Passcodes</span>
+            <span>Reservations and pickup history</span>
           </div>
           <ChevronRight className="w-4 h-4 text-slate-400" />
         </Link>
@@ -120,7 +156,7 @@ export default function ProfilePage() {
         >
           <div className="flex items-center gap-3 text-slate-800 font-bold">
             <Heart className="w-4 h-4 text-rose-500" />
-            <span>Saved Pharmacies</span>
+            <span>Saved stores</span>
           </div>
           <ChevronRight className="w-4 h-4 text-slate-400" />
         </Link>

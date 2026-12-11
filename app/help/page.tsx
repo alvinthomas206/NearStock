@@ -26,7 +26,7 @@ export default function HelpPage() {
             <HelpCircle className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900">Help & Support Center</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Help & Support Center</h1>
             <p className="text-xs text-slate-500">Frequently asked questions and pharmacy pickup assistance.</p>
           </div>
         </div>

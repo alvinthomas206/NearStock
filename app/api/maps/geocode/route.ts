@@ -1,35 +1,22 @@
 import { NextResponse } from 'next/server';
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const address = searchParams.get('address') || '';
-
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-
-  if (apiKey && !apiKey.includes('DemoKey')) {
-    try {
-      const res = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
-          address
-        )}&key=${apiKey}`
-      );
-      const data = await res.json();
-      return NextResponse.json(data);
-    } catch (e: any) {
-      console.warn('Google Maps Geocoding API fallback:', e);
-    }
+  const value = new URL(request.url).searchParams.get('address')?.trim() ?? '';
+  if (value.length < 3 || value.length > 250) {
+    return NextResponse.json({ error: 'Enter a location between 3 and 250 characters.' }, { status: 400 });
   }
-
-  return NextResponse.json({
-    status: 'OK',
-    results: [
-      {
-        formatted_address: address || 'MG Road Metro Station, Central City, Bengaluru 560001',
-        geometry: {
-          location: { lat: 12.9716, lng: 77.5946 },
-        },
-        place_id: 'ChIJgUb9-kWwrjsRgySymo16Z1g',
-      },
-    ],
-  });
+  const key = process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  if (!key) return NextResponse.json({ error: 'Address search is not configured. Use a Maps Share link.' }, { status: 503 });
+  const query = new URLSearchParams({ address: value, key });
+  try {
+    const result = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?${query}`, {
+      signal: AbortSignal.timeout(6000), cache: 'no-store',
+    });
+    if (!result.ok) throw new Error('Upstream request failed');
+    const data = await result.json();
+    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') throw new Error('Google did not return locations');
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json({ error: 'Google address lookup is unavailable. Use a Maps Share link.' }, { status: 502 });
+  }
 }

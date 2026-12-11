@@ -1,24 +1,16 @@
 import { NextResponse } from 'next/server';
-import { adminDb } from '@/lib/firebase/admin';
+import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
 
-export async function GET(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
-  if (adminDb) {
-    try {
-      const prodDoc = await adminDb.collection('products').doc(params.id).get();
-      if (prodDoc.exists) {
-        const product = { id: prodDoc.id, ...prodDoc.data() } as any;
-        const storeDoc = await adminDb.collection('stores').doc(product.storeId).get();
-        const store = storeDoc.exists ? { id: storeDoc.id, ...storeDoc.data() } : null;
-        return NextResponse.json({ product: { ...product, store } });
-      }
-    } catch (e) {
-      console.warn('Error fetching product detail API:', e);
-    }
+export const dynamic = 'force-dynamic';
+
+export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { products, stores } = await loadPublicCatalog();
+    const { id } = await params;
+    const product = products.find((entry) => entry.id === id);
+    if (!product) return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+    return NextResponse.json({ product: { ...product, store: stores.find((s) => s.id === product.storeId) } });
+  } catch {
+    return NextResponse.json({ error: 'Catalogue unavailable' }, { status: 503 });
   }
-
-  return NextResponse.json({ error: 'Product not found' }, { status: 404 });
 }
-

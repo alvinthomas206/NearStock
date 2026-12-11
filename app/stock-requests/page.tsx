@@ -18,7 +18,7 @@ export default function StockRequestsPage() {
     <div className="space-y-4 pb-8">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl flex items-center gap-2">
           <Radio className="w-5 h-5 text-brand-teal" />
           Smart Stock Requests
         </h1>

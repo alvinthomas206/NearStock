@@ -1,39 +1,26 @@
 import { NextResponse } from 'next/server';
-import { adminDb } from '@/lib/firebase/admin';
-import { calculateDistance, parseCoordinatesFromGoogleMapsLink } from '@/lib/utils';
-import { Product, Store } from '@/lib/types';
+import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
+import { availabilityOrder } from '@/lib/inventory';
+import { coordinatesFromParams, hasVerifiedStorePin } from '@/lib/maps';
+import { calculateDistance } from '@/lib/utils';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get('q') || '').toLowerCase();
-  const lat = Number(searchParams.get('lat')) || 12.9716;
-  const lng = Number(searchParams.get('lng')) || 77.5946;
+  const origin = coordinatesFromParams(searchParams, 'lat', 'lng');
+  if (!origin && (searchParams.has('lat') || searchParams.has('lng'))) {
+    return NextResponse.json({ error: 'Enter a valid search origin.' }, { status: 400 });
+  }
   const category = searchParams.get('category') || '';
   const sortBy = searchParams.get('sort') || 'distance';
 
-  let products: Product[] = [];
-  let storesMap: Record<string, Store> = {};
+  const catalog = await loadPublicCatalog().catch(() => null);
+  if (!catalog) return NextResponse.json({ error: 'Catalogue unavailable' }, { status: 503 });
+  const { stores, products } = catalog;
 
-  if (adminDb) {
-    try {
-      const prodSnap = await adminDb.collection('products').get();
-      products = prodSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as Product));
-
-      const storeSnap = await adminDb.collection('stores').get();
-      storeSnap.docs.forEach((doc) => {
-        storesMap[doc.id] = { id: doc.id, ...doc.data() } as Store;
-      });
-    } catch (e) {
-      console.warn('Error querying Firestore in search API:', e);
-    }
-  }
-
-  let results = products.map((p) => {
-    const store = storesMap[p.storeId];
-    const parsedCoords = store?.googleMapsLink ? parseCoordinatesFromGoogleMapsLink(store.googleMapsLink) : null;
-    const storeLat = parsedCoords?.lat || store?.lat || lat;
-    const storeLng = parsedCoords?.lng || store?.lng || lng;
-    const distanceKm = store ? calculateDistance(lat, lng, storeLat, storeLng) : 0;
+  const results = products.map((p) => {
+    const store = stores.find((entry) => entry.id === p.storeId);
+    const distanceKm = origin && store && hasVerifiedStorePin(store) ? calculateDistance(origin.lat, origin.lng, store.lat, store.lng) : null;
     return { ...p, store, distanceKm };
   }).filter((p) => {
     const matchesQ = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
@@ -42,11 +29,11 @@ export async function GET(request: Request) {
   });
 
   if (sortBy === 'distance') {
-    results.sort((a, b) => a.distanceKm - b.distanceKm);
+    results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
   } else if (sortBy === 'price') {
     results.sort((a, b) => a.price - b.price);
   } else if (sortBy === 'availability') {
-    results.sort((a, b) => b.stock - a.stock);
+    results.sort((a, b) => availabilityOrder({ ...a, stock: a.stock ?? 0 }, { ...b, stock: b.stock ?? 0 }));
   }
 
   return NextResponse.json({ products: results });

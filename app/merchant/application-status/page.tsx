@@ -1,6 +1,5 @@
 'use client';
 
-import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Logo } from '@/components/ui/logo';
@@ -12,21 +11,8 @@ import { Clock, ShieldCheck, CheckCircle2, XCircle, LogOut, ArrowRight, Store } 
 
 export default function MerchantApplicationStatusPage() {
   const router = useRouter();
-  const { user, updateMerchantStatus, logout } = useApp();
-  const [autoApproved, setAutoApproved] = React.useState(false);
-
+  const { user, logout } = useApp();
   const status = user?.merchantStatus || 'PENDING';
-
-  // Automatically approve merchant in Firebase after showing the screen once
-  React.useEffect(() => {
-    if (user && user.id && status === 'PENDING' && !autoApproved) {
-      const timer = setTimeout(async () => {
-        await updateMerchantStatus(user.id, 'APPROVED');
-        setAutoApproved(true);
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [user, status, autoApproved, updateMerchantStatus]);
 
   const handleLogout = () => {
     logout();
@@ -45,7 +31,7 @@ export default function MerchantApplicationStatusPage() {
         </div>
 
         <Card className="p-8 bg-white border-slate-200 text-center space-y-5 shadow-card">
-          {status === 'PENDING' && !autoApproved && (
+          {status === 'PENDING' && (
             <>
               <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto border border-amber-200">
                 <Clock className="w-8 h-8 animate-pulse" />
@@ -54,9 +40,9 @@ export default function MerchantApplicationStatusPage() {
                 <Badge variant="warning" className="px-3 py-1 text-xs">
                   Verifying Store Registration
                 </Badge>
-                <h1 className="text-2xl font-black text-slate-900 pt-2">Registration Submitted</h1>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl pt-2">Registration Submitted</h1>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-                  Your store registration application has been received and uploaded to Firebase. Granting automatic approval...
+                  Your store registration is awaiting review by a NearStock administrator.
                 </p>
               </div>
 
@@ -73,12 +59,12 @@ export default function MerchantApplicationStatusPage() {
 
               <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-2xl text-left space-y-1 flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span>Automatic approval verification in progress...</span>
+                <span>Awaiting administrator review.</span>
               </div>
             </>
           )}
 
-          {(status === 'APPROVED' || autoApproved) && (
+          {(status === 'APPROVED') && (
             <>
               <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto border border-emerald-200">
                 <CheckCircle2 className="w-8 h-8" />
@@ -87,7 +73,7 @@ export default function MerchantApplicationStatusPage() {
                 <Badge variant="success" className="px-3 py-1 text-xs">
                   Account Approved & Active
                 </Badge>
-                <h1 className="text-2xl font-black text-slate-900 pt-2">Application Approved!</h1>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl pt-2">Application Approved!</h1>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
                   Your merchant store is now verified and active in Firebase. You will not see this approval screen again on future logins.
                 </p>
@@ -114,7 +100,7 @@ export default function MerchantApplicationStatusPage() {
                 <Badge variant="danger" className="px-3 py-1 text-xs">
                   {status}
                 </Badge>
-                <h1 className="text-2xl font-black text-slate-900 pt-2">Application Status: {status}</h1>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl pt-2">Application Status: {status}</h1>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
                   Your merchant application was {status.toLowerCase()}. Please contact NearStock support for document re-verification.
                 </p>

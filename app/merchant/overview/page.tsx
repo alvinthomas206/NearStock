@@ -20,7 +20,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
 export default function MerchantOverviewPage() {
-  const { user, stores, products, reservations, stockRequests, updateReservationStatus } = useApp();
+  const { user, stores, products, reservations, stockRequests, updateReservationStatus, submitStockOffer } = useApp();
 
   const merchantStoreIds = stores
     .filter((s) => s.ownerId === user?.id || s.id === `store-${user?.id?.substring(0, 8)}`)
@@ -33,7 +33,7 @@ export default function MerchantOverviewPage() {
 
   const totalProducts = merchantProducts.length;
   const totalStock = merchantProducts.reduce((acc, p) => acc + p.stock, 0);
-  const lowStockCount = merchantProducts.filter((p) => p.stock > 0 && p.stock <= 3).length;
+  const lowStockCount = merchantProducts.filter((p) => p.stock > 0 && p.stock <= (p.lowStockThreshold ?? 3)).length;
   const outOfStockCount = merchantProducts.filter((p) => p.stock === 0).length;
 
   const activeBookings = merchantReservations.filter(
@@ -45,7 +45,7 @@ export default function MerchantOverviewPage() {
       {/* Top Welcome Title */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">Dashboard Overview</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Dashboard Overview</h1>
           <p className="text-xs text-slate-500">Real-time store metrics, inventory alerts & pickup bookings.</p>
         </div>
         <Link href="/merchant/products/new">
@@ -133,7 +133,7 @@ export default function MerchantOverviewPage() {
                     <div>
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-bold text-slate-900 text-sm">{res.product?.name}</span>
-                        <Badge variant="teal">{res.pickupCode}</Badge>
+                        <Badge variant="teal">{res.status.replace(/_/g, ' ')}</Badge>
                       </div>
                       <p className="text-xs text-slate-500">
                         Customer: {res.customerName} ({res.customerMobile}) • Qty: {res.quantity}
@@ -186,21 +186,21 @@ export default function MerchantOverviewPage() {
                   <Button
                     size="sm"
                     variant="teal"
-                    onClick={() => {
+                    onClick={async () => {
                       const priceStr = prompt(`Enter offer price in ₹ for ${req.productName}:`, '199');
                       if (!priceStr) return;
                       const price = parseFloat(priceStr);
                       if (isNaN(price)) return;
 
                       const currentStoreId = merchantStoreIds[0] || (user?.id ? `store-${user.id.substring(0, 8)}` : '');
-                      useApp().submitStockOffer({
+                      const sent = await submitStockOffer({
                         requestId: req.id,
                         storeId: currentStoreId,
                         price,
                         availableQuantity: req.quantity,
                         notes: 'Item available in store stock',
                       });
-                      alert('Stock offer sent to customer!');
+                      if (sent) alert('Stock offer sent to customer.');
                     }}
                     className="w-full text-xs mt-2 gap-1.5"
                   >

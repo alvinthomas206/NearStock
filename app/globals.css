@@ -11,7 +11,7 @@
   body {
     background-color: #F5F9FC;
     color: #0F172A;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   }
 }
 
@@ -23,5 +23,64 @@
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
+  }
+}
+
+@layer base {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #087e76;
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: #bcece3;
+    color: #0f172a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  body:has(.pos-print-document) .merchant-shell,
+  body:has(.pos-print-document) .merchant-content,
+  body:has(.pos-print-document) .merchant-main {
+    display: block;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    max-width: none;
+    background: white;
+  }
+  body:has(.pos-print-document) .merchant-shell > aside,
+  body:has(.pos-print-document) .merchant-content > header,
+  .pos-print-controls {
+    display: none !important;
+  }
+  .pos-print-document {
+    margin: 0 auto !important;
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    color: black;
+  }
+  .pos-print-document[data-paper='80MM'] {
+    width: 72mm;
+    font-size: 10px;
+  }
+  .pos-print-document[data-paper='80MM'] th,
+  .pos-print-document[data-paper='80MM'] td {
+    padding: 3px 2px;
+  }
+  .pos-print-document tr {
+    break-inside: avoid;
+  }
+  .pos-print-document td {
+    overflow-wrap: anywhere;
   }
 }

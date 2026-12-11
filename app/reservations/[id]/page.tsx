@@ -2,7 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
+import { Input } from '@/components/ui/input';
 import { useParams, useRouter } from 'next/navigation';
+import { shortMapsLink } from '@/lib/maps';
 import { useApp } from '@/lib/store';
 import {
   formatCurrency,
@@ -33,8 +36,13 @@ export default function ReservationDetailPage() {
   const router = useRouter();
   const resId = params.id as string;
 
-  const { reservations, cancelReservation, submitPayment } = useApp();
+  const { reservations, cancelReservation, submitPayment, stores } = useApp();
   const reservation = reservations.find((r) => r.id === resId);
+  const [paymentReference, setPaymentReference] = useState('');
+  const [paymentError, setPaymentError] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
+  const qrImage = process.env.NEXT_PUBLIC_RESERVATION_PAYMENT_QR_URL;
+  const upiId = process.env.NEXT_PUBLIC_PAYMENT_UPI_ID;
 
   // Ticker for real-time timer (Requirement 3: Persistent, does NOT reset on refresh)
   const [timerState, setTimerState] = useState(() =>
@@ -43,11 +51,11 @@ export default function ReservationDetailPage() {
 
   useEffect(() => {
     if (!reservation) return;
-    const interval = setInterval(() => {
-      setTimerState(
-        getRemainingTimeDisplay(reservation.pickupExpiresAt || reservation.expiresAt || '')
-      );
-    }, 1000);
+    const tick = () => setTimerState(
+      getRemainingTimeDisplay(reservation.pickupExpiresAt || reservation.expiresAt || '')
+    );
+    tick();
+    const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [reservation]);
 
@@ -71,14 +79,13 @@ export default function ReservationDetailPage() {
   const storeAddress = reservation.storeAddress || reservation.store?.formattedAddress || reservation.store?.address || '';
 
   const pickupDeadline = reservation.pickupExpiresAt || reservation.expiresAt;
-  const isReservationExpired = timerState.isExpired || reservation.status === 'EXPIRED';
+  const waiting = reservation.status === 'PENDING';
+  const active = reservation.status === 'CONFIRMED' || reservation.status === 'READY_FOR_PICKUP';
+  const isReservationExpired = ((active || waiting) && timerState.isExpired) || reservation.status === 'EXPIRED';
 
-  const openDirections = () => {
-    if (reservation.store) {
-      const url = `https://www.google.com/maps/dir/?api=1&destination=${reservation.store.lat},${reservation.store.lng}`;
-      window.open(url, '_blank');
-    }
-  };
+  const mapsLink = shortMapsLink(reservation.storeMapsLink ??
+    stores.find((store) => store.id === reservation.storeId && store.locationVerifiedAt)?.googleMapsLink ?? '');
+  const openDirections = () => { if (mapsLink) window.open(mapsLink, '_blank', 'noopener,noreferrer'); };
 
   const getPaymentStatusBadge = (status: string) => {
     switch (status) {
@@ -106,7 +113,7 @@ export default function ReservationDetailPage() {
         </button>
 
         <div className="flex items-center gap-2">
-          {getPaymentStatusBadge(reservation.paymentStatus || 'PENDING')}
+          {active && !isReservationExpired && getPaymentStatusBadge(reservation.paymentStatus || 'PENDING')}
           <Badge variant={isReservationExpired ? 'danger' : 'teal'}>
             {isReservationExpired ? 'EXPIRED' : reservation.status.replace('_', ' ')}
           </Badge>
@@ -114,7 +121,11 @@ export default function ReservationDetailPage() {
       </div>
 
       {/* Digital Passcode Card & Timer (Requirement 3 & 23) */}
-      <div className="bg-gradient-to-br from-brand-navy to-slate-800 text-white p-6 rounded-3xl text-center space-y-4 shadow-card relative overflow-hidden">
+      {waiting && !isReservationExpired && <Card className="bg-amber-50 text-sm text-amber-900">
+        <h2 className="font-semibold">Awaiting store confirmation</h2>
+        <p>Response due by {formatDateTime(reservation.expiresAt)}. Your pickup code appears once the store confirms.</p>
+      </Card>}
+      {active && !isReservationExpired && <div className="bg-gradient-to-br from-brand-navy to-slate-800 text-white p-6 rounded-3xl text-center space-y-4 shadow-card relative overflow-hidden">
         <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/80 px-3 py-1 rounded-full border border-emerald-500/30">
           Show Passcode at Store Counter
         </span>
@@ -141,7 +152,7 @@ export default function ReservationDetailPage() {
             <span className="font-mono text-base">{timerState.remainingText}</span>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Item & Price Breakdown Card (Requirement 23) */}
       <Card className="p-5 space-y-4">
@@ -226,48 +237,55 @@ export default function ReservationDetailPage() {
             </div>
           )}
 
-          <Button size="sm" variant="teal" onClick={openDirections} className="gap-1.5 text-xs">
+          <Button size="sm" variant="teal" onClick={openDirections} disabled={!mapsLink} className="gap-1.5 text-xs">
             <Navigation className="w-3.5 h-3.5" />
             Directions
           </Button>
         </div>
       </Card>
 
-      {/* QR Payment Status Banner / Quick Pay Action */}
-      {reservation.paymentStatus === 'PENDING' && (
-        <Card className="p-4 bg-amber-50 border-amber-300 space-y-3">
-          <div className="flex items-center gap-2 text-amber-900 text-xs font-bold">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>NearStock Fee Payment Pending ({formatPaiseToRupees(reservation.amountPayableNowPaise || 0)})</span>
-          </div>
-          <Button
-            size="sm"
-            variant="teal"
-            onClick={async () => {
-              await submitPayment(reservation.id);
-              alert('Payment reference submitted for verification!');
-            }}
-            className="w-full text-xs font-bold"
-          >
-            Mark QR Fee Paid
-          </Button>
+      {active && !isReservationExpired && reservation.paymentStatus === 'PENDING' && (
+        <Card className="space-y-3">
+          <h2 className="font-semibold">Reservation fee · {formatPaiseToRupees(reservation.amountPayableNowPaise || 0)}</h2>
+          {qrImage && <Image src={qrImage} alt="NearStock reservation fee payment QR" width={144} height={144} unoptimized />}
+          {upiId && <p className="text-sm">UPI ID <strong>{upiId}</strong></p>}
+          {qrImage || upiId ? (
+            <form className="space-y-3" onSubmit={async (event) => {
+              event.preventDefault();
+              setPaymentError('');
+              setPayBusy(true);
+              try { await submitPayment(reservation.id, paymentReference.trim()); }
+              catch (error) { setPaymentError(error instanceof Error ? error.message : 'Payment reference could not be saved.'); }
+              finally { setPayBusy(false); }
+            }}>
+              <label className="block space-y-1 text-sm font-medium">UPI payment reference
+                <Input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} minLength={3} maxLength={120} required />
+              </label>
+              {paymentError && <p role="alert" className="text-sm text-rose-700">{paymentError}</p>}
+              <Button type="submit" variant="teal" isLoading={payBusy}>Submit reference for review</Button>
+            </form>
+          ) : <p className="text-sm text-slate-600">Online fee payment is currently unavailable.</p>}
         </Card>
       )}
 
       {/* Cancel Reservation Option */}
-      {(reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') && !isReservationExpired && (
+      {(active || waiting) && !isReservationExpired && (
         <div className="pt-2">
           <Button
             variant="danger"
             size="md"
             onClick={async () => {
-              await cancelReservation(reservation.id);
-              router.push('/reservations');
+              try {
+                await cancelReservation(reservation.id);
+                router.push('/reservations');
+              } catch (error) {
+                window.alert(error instanceof Error ? error.message : 'Reservation could not be cancelled.');
+              }
             }}
             className="w-full gap-2 font-bold"
           >
             <XCircle className="w-4 h-4" />
-            Cancel Reservation & Release Stock
+            {waiting ? 'Cancel request' : 'Cancel reservation and release stock'}
           </Button>
         </div>
       )}

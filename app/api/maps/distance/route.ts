@@ -1,19 +1,17 @@
 import { NextResponse } from 'next/server';
 import { calculateDistance } from '@/lib/utils';
+import { coordinatesFromParams } from '@/lib/maps';
+import { MapsLinkError, resolveGoogleMapsLink } from '@/lib/maps-server';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const originLat = Number(searchParams.get('originLat')) || 12.9716;
-  const originLng = Number(searchParams.get('originLng')) || 77.5946;
-  const destLat = Number(searchParams.get('destLat')) || 12.9752;
-  const destLng = Number(searchParams.get('destLng')) || 77.5982;
-
-  const distanceKm = calculateDistance(originLat, originLng, destLat, destLng);
-
-  return NextResponse.json({
-    origin: { lat: originLat, lng: originLng },
-    destination: { lat: destLat, lng: destLng },
-    distanceKm,
-    durationText: `${Math.round(distanceKm * 4 + 2)} mins drive`,
-  });
+  const origin = coordinatesFromParams(searchParams, 'originLat', 'originLng');
+  if (!origin) return NextResponse.json({ error: 'A valid search origin is required.' }, { status: 400 });
+  try {
+    const pin = await resolveGoogleMapsLink(searchParams.get('link') ?? '');
+    return NextResponse.json({ origin, destination: pin, distanceKm: calculateDistance(origin.lat, origin.lng, pin.lat, pin.lng), method: 'STRAIGHT_LINE' });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof MapsLinkError ? error.message : 'Distance could not be calculated.' },
+      { status: error instanceof MapsLinkError ? error.status : 502 });
+  }
 }

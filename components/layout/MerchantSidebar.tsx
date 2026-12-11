@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -13,6 +13,8 @@ import {
   Settings,
   ArrowLeft,
   LogOut,
+  Menu,
+  X,
 } from 'lucide-react';
 import { Logo } from '../ui/logo';
 import { cn } from '@/lib/utils';
@@ -22,6 +24,8 @@ export const MerchantSidebar: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
   const { reservations, logout } = useApp();
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => setExpanded(false), [pathname]);
 
   const handleLogout = () => {
     logout();
@@ -33,41 +37,53 @@ export const MerchantSidebar: React.FC = () => {
   ).length;
 
   const navItems = [
+    { label: 'Point of sale', href: '/merchant/pos', icon: Receipt },
+    { label: 'Sales & invoices', href: '/merchant/sales', icon: ClipboardList },
     { label: 'Overview', href: '/merchant/overview', icon: LayoutDashboard },
     { label: 'Store Profile', href: '/merchant/store', icon: StoreIcon },
-    { label: 'Products Catalog', href: '/merchant/products', icon: Package },
-    { label: 'Inventory Stock', href: '/merchant/inventory', icon: Layers },
+    { label: 'Products', href: '/merchant/products', icon: Package },
+    { label: 'Reports', href: '/merchant/reports', icon: LayoutDashboard },
+    { label: 'Accounting', href: '/merchant/accounting', icon: Receipt },
+    { label: 'Purchases', href: '/merchant/purchases', icon: Receipt },
+    { label: 'Suppliers', href: '/merchant/suppliers', icon: StoreIcon },
+    { label: 'Customers', href: '/merchant/customers', icon: ClipboardList },
+    { label: 'Inventory', href: '/merchant/inventory', icon: Layers },
+    { label: 'Branches', href: '/merchant/branches', icon: StoreIcon },
     {
-      label: 'Bookings & Pickup',
+      label: 'Bookings',
       href: '/merchant/bookings',
       icon: ClipboardList,
       badge: pendingBookingsCount > 0 ? pendingBookingsCount : undefined,
     },
-    { label: 'Order History', href: '/merchant/orders', icon: Receipt },
+    { label: 'Orders', href: '/merchant/orders', icon: Receipt },
     { label: 'Settings', href: '/merchant/settings', icon: Settings },
   ];
 
   return (
-    <aside className="w-64 bg-brand-navy text-white min-h-screen flex flex-col justify-between p-4 shadow-xl">
+    <aside className="bg-brand-navy text-white lg:sticky lg:top-0 lg:h-[100dvh] lg:w-60 lg:shrink-0 lg:overflow-y-auto">
+      <div className="flex min-h-16 items-center justify-between px-4 lg:hidden">
+        <Link href="/merchant/overview"><Logo size="sm" className="[&_span]:text-white [&_.text-brand-navy]:text-white" /></Link>
+        <button type="button" aria-expanded={expanded} aria-controls="merchant-navigation" aria-label={expanded ? "Close navigation" : "Open navigation"} onClick={() => setExpanded(!expanded)} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-white/10">
+          {expanded ? <X size={20} /> : <Menu size={20} />}
+        </button>
+      </div>
+      <div id="merchant-navigation" className={cn("p-3 lg:flex lg:min-h-full lg:flex-col lg:justify-between lg:p-4", expanded ? "block" : "hidden")}>
       <div>
-        <div className="px-3 py-4 border-b border-slate-700/50 mb-6">
-          <Logo size="sm" className="[&_span]:text-white [&_.text-brand-navy]:text-white" />
-          <span className="inline-block mt-2 text-[10px] uppercase font-bold tracking-wider bg-brand-teal text-white px-2 py-0.5 rounded">
-            Merchant Portal
-          </span>
+        <div className="hidden px-3 py-4 mb-4 border-b border-white/10 lg:block">
+          <Link href="/merchant/overview"><Logo size="sm" className="[&_span]:text-white [&_.text-brand-navy]:text-white" /></Link>
         </div>
-
-        <nav className="space-y-1">
+        <nav aria-label="Merchant navigation" className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200',
+                  'flex min-h-11 items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200',
                   isActive
                     ? 'bg-brand-teal text-white shadow-md shadow-brand-teal/20 font-semibold'
                     : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -97,6 +113,7 @@ export const MerchantSidebar: React.FC = () => {
           <LogOut className="w-4 h-4" />
           <span>Sign Out of Merchant Portal</span>
         </button>
+      </div>
       </div>
     </aside>
   );

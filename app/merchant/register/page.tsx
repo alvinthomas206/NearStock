@@ -9,9 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { GoogleMapContainer } from '@/components/maps/GoogleMapContainer';
+import { GoogleMapsLinkField } from '@/components/maps/GoogleMapsLinkField';
+import { shortMapsLink, type VerifiedMapPin } from '@/lib/maps';
 import { useApp } from '@/lib/store';
-import { parseCoordinatesFromGoogleMapsLink } from '@/lib/utils';
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,14 +23,15 @@ import {
   FileText,
   Upload,
   ShieldCheck,
-  Save,
   AlertCircle,
 } from 'lucide-react';
 
 export default function MerchantRegisterPage() {
   const router = useRouter();
-  const { submitMerchantRegistration, signup, userLocation } = useApp();
+  const { submitMerchantRegistration, signup } = useApp();
 
+  const [verifiedPin, setVerifiedPin] = useState<VerifiedMapPin | null>(null);
+  const accountCreated = React.useRef('');
   const [step, setStep] = useState<number>(1);
   const [error, setError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -53,10 +54,10 @@ export default function MerchantRegisterPage() {
     buildingNo: '',
     street: '',
     locality: '',
-    city: 'Bengaluru',
-    district: 'Bengaluru Urban',
-    state: 'Karnataka',
-    pinCode: '560001',
+    city: '',
+    district: '',
+    state: '',
+    pinCode: '',
     landmark: '',
     googleMapsLink: '',
     // Step 4: Business Hours
@@ -114,10 +115,14 @@ export default function MerchantRegisterPage() {
       }
     }
     if (currentStep === 3) {
-      if (!formData.buildingNo || !formData.street || !formData.pinCode) {
-        setError('Please enter Shop Building/Number, Street, and PIN code.');
+      if (!formData.buildingNo.trim() || !formData.street.trim() || !formData.city.trim() || !formData.state.trim() || !/^\d{6}$/.test(formData.pinCode.trim())) {
+        setError('Enter the building, street, city, state, and a six-digit PIN code.');
         return false;
       }
+    }
+    if (currentStep === 3 && (!verifiedPin || shortMapsLink(formData.googleMapsLink) !== verifiedPin.googleMapsLink)) {
+      setError('Verify your Google Maps Share link before continuing.');
+      return false;
     }
     if (currentStep === 5 && formData.shopCategory === 'Pharmacy') {
       if (!formData.drugLicenceNo || !formData.pharmacistName) {
@@ -151,14 +156,17 @@ export default function MerchantRegisterPage() {
     setIsSubmitting(true);
     try {
       // Requirement 8: Create Firebase Auth account, save merchant profile & submit application
-      await signup({
-        name: formData.ownerName,
-        email: formData.email,
-        mobile: formData.mobile,
-        password: formData.password,
-        role: 'MERCHANT',
-        shopName: formData.shopName,
-      });
+      if (accountCreated.current !== formData.email.trim().toLowerCase()) {
+        await signup({
+          name: formData.ownerName,
+          email: formData.email.trim(),
+          mobile: formData.mobile,
+          password: formData.password,
+          role: 'MERCHANT',
+          shopName: formData.shopName,
+        });
+        accountCreated.current = formData.email.trim().toLowerCase();
+      }
       await submitMerchantRegistration(formData);
       setIsSubmitting(false);
       router.push('/merchant/application-status');
@@ -523,31 +531,12 @@ export default function MerchantRegisterPage() {
                 </div>
               </div>
 
-              {/* Map Location Pin & Google Maps Link */}
-              <div className="space-y-3 pt-2">
-                <label className="block text-[11px] font-bold text-slate-700 uppercase">
-                  17. Shop Location Pin (Interactive Google Map Pin)
-                </label>
-                <div className="h-56 rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
-                  <GoogleMapContainer
-                    userLocation={userLocation}
-                    radiusKm={5}
-                    stores={[]}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    18. Google Maps Location Link
-                  </label>
-                  <Input
-                    type="url"
-                    value={formData.googleMapsLink}
-                    onChange={(e) => handleChange('googleMapsLink', e.target.value)}
-                    placeholder="e.g. https://maps.google.com/?q=12.9752,77.5982"
-                  />
-                </div>
-              </div>
+              <GoogleMapsLinkField
+                value={formData.googleMapsLink}
+                onChange={(value) => { setVerifiedPin(null); handleChange('googleMapsLink', value); }}
+                pin={verifiedPin}
+                onVerify={(pin) => { setVerifiedPin(pin); handleChange('googleMapsLink', pin.googleMapsLink); }}
+              />
             </div>
           )}
 
@@ -827,17 +816,6 @@ export default function MerchantRegisterPage() {
             )}
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                onClick={() => alert('Draft saved locally.')}
-                className="text-slate-600 gap-1"
-              >
-                <Save className="w-4 h-4" />
-                Save Draft
-              </Button>
-
               {step < 6 ? (
                 <Button type="button" variant="teal" size="md" onClick={handleNext} className="gap-1 font-extrabold">
                   <span>Continue</span>

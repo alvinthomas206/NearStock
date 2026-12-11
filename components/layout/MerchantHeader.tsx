@@ -1,52 +1,32 @@
 'use client';
 
-import React from 'react';
-import { Bell, Search, User } from 'lucide-react';
+import Link from 'next/link';
+import { Search } from 'lucide-react';
+import { MerchantNotifications } from './MerchantNotifications';
 import { useApp } from '@/lib/store';
 
-export const MerchantHeader: React.FC = () => {
+export function MerchantHeader() {
   const { stores, user } = useApp();
-  const merchantStore = stores.find((s) => s.ownerId === user?.id);
-  const currentStoreName = user?.merchantRegistration?.shopName || merchantStore?.name || 'My Store / Pharmacy';
-  const currentStoreAddress =
-    (user?.merchantRegistration?.city ? `${user.merchantRegistration.locality ? user.merchantRegistration.locality + ', ' : ''}${user.merchantRegistration.city}` : '') ||
-    merchantStore?.formattedAddress ||
-    'Store Location';
+  const store = stores.find((entry) => entry.ownerId === user?.id);
+  const name = store?.name || user?.merchantRegistration?.shopName || 'Merchant workspace';
 
   return (
-    <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shadow-xs sticky top-0 z-30">
-      <div className="flex items-center gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">{currentStoreName}</h2>
-          <p className="text-xs text-slate-500">{currentStoreAddress}</p>
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="min-w-0">
+          <p className="truncate font-bold text-slate-900">{name}</p>
+          {store?.formattedAddress && <p className="truncate text-xs text-slate-600">{store.formattedAddress}</p>}
         </div>
-      </div>
-
-      <div className="flex items-center gap-4">
-        <div className="relative hidden md:block">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search orders, SKU..."
-            className="pl-9 pr-4 py-2 bg-slate-100 rounded-xl text-xs w-64 focus:outline-none focus:ring-2 focus:ring-brand-teal/40"
-          />
-        </div>
-
-        <button className="p-2 text-slate-600 hover:bg-slate-100 rounded-full relative">
-          <Bell className="w-5 h-5" />
-          <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white" />
-        </button>
-
-        <div className="flex items-center gap-2 pl-4 border-l border-slate-200">
-          <div className="w-9 h-9 bg-brand-navy text-white rounded-full flex items-center justify-center font-bold text-sm">
-            M
-          </div>
-          <div className="hidden sm:block text-left">
-            <p className="text-xs font-bold text-slate-800">Store Manager</p>
-            <p className="text-[10px] text-emerald-600 font-semibold">● Store Online</p>
-          </div>
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <Link href="/merchant/products" aria-label="Find a product" className="inline-flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100">
+            <Search size={18} aria-hidden="true" /> <span className="hidden sm:inline">Find product</span>
+          </Link>
+          <MerchantNotifications />
+          <Link href="/merchant/store" aria-label="Edit store profile" className="grid h-10 w-10 place-items-center rounded-full bg-brand-navy text-sm font-semibold text-white hover:bg-slate-700">
+            {user?.name?.slice(0, 1).toUpperCase() || 'M'}
+          </Link>
         </div>
       </div>
     </header>
   );
-};
+}

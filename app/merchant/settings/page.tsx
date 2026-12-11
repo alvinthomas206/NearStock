@@ -21,7 +21,7 @@ export default function MerchantSettingsPage() {
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
-        <h1 className="text-2xl font-black text-slate-900">Merchant Settings</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Merchant Settings</h1>
         <p className="text-xs text-slate-500">Configure pre-booking hold duration, alert preferences & merchant account details.</p>
       </div>
 

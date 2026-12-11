@@ -3,9 +3,8 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { useApp } from '@/lib/store';
-import { parseCoordinatesFromGoogleMapsLink } from '@/lib/utils';
-import { GoogleMapContainer } from '@/components/maps/GoogleMapContainer';
-import { LocationCoordinates } from '@/lib/types';
+import { GoogleMapsLinkField } from '@/components/maps/GoogleMapsLinkField';
+import { hasVerifiedStorePin, shortMapsLink, type VerifiedMapPin } from '@/lib/maps';
 import {
   Store as StoreIcon,
   Phone,
@@ -14,7 +13,6 @@ import {
   Save,
   CheckCircle2,
   ShieldCheck,
-  Lock,
   FileText,
   Upload,
 } from 'lucide-react';
@@ -24,15 +22,23 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
 export default function MerchantStorePage() {
-  const { user, stores, updateStoreProfile } = useApp();
+  const { user, stores } = useApp();
+  const foundStore = stores.find((store) => store.id === user?.merchantStoreId && store.ownerId === user?.id) ??
+    stores.find((store) => store.ownerId === user?.id && !store.id.startsWith('branch-'));
+  if (!foundStore) {
+    return <div role="status" className="space-y-2"><h1 className="text-2xl font-bold">Store profile</h1>
+      <p className="text-sm text-slate-600">Your store details are loading or have not been set up yet.</p></div>;
+  }
+  return <StoreProfileForm key={foundStore.id} foundStore={foundStore} />;
+}
 
+function StoreProfileForm({ foundStore }: { foundStore: import('@/lib/types').Store }) {
+  const { user, updateStoreProfile } = useApp();
   const reg = user?.merchantRegistration;
-  const foundStore = stores.find((s) => s.ownerId === user?.id || s.id === `store-${user?.id?.substring(0, 8)}`);
-
   // Find store belonging to current merchant, merging signup/registration data
   const merchantStore = {
-    id: foundStore?.id || `store-${user?.id?.substring(0, 8) || Date.now()}`,
-    name: reg?.shopName || foundStore?.name || 'Pharmacy Store',
+    id: foundStore.id,
+    name: foundStore.name || reg?.shopName || 'Store',
     category: foundStore?.category || reg?.shopCategory || 'Pharmacy',
     description: foundStore?.description || reg?.shopDescription || '',
     image: foundStore?.image || reg?.shopLogoUrl || 'https://images.unsplash.com/photo-1576602976047-174e57a47881?auto=format&fit=crop&q=80&w=600',
@@ -40,10 +46,7 @@ export default function MerchantStorePage() {
     formattedAddress: foundStore?.formattedAddress || (reg ? `${reg.buildingNo || ''}, ${reg.street || ''}, ${reg.locality || ''}, ${reg.city || ''} ${reg.pinCode || ''}` : user?.formattedAddress || 'Bengaluru'),
     phone: foundStore?.phone || reg?.mobile || user?.mobile || '',
     alternateMobile: foundStore?.alternateMobile || reg?.alternateMobile || '',
-    lat: foundStore?.lat || user?.locationLat || 12.9716,
-    lng: foundStore?.lng || user?.locationLng || 77.5946,
-    googlePlaceId: foundStore?.googlePlaceId || 'place_default',
-    googleMapsLink: foundStore?.googleMapsLink || reg?.googleMapsLink || `https://maps.google.com/?q=${foundStore?.lat || user?.locationLat || 12.9716},${foundStore?.lng || user?.locationLng || 77.5946}`,
+    googleMapsLink: shortMapsLink(foundStore?.googleMapsLink ?? '') ?? '',
     buildingNo: foundStore?.buildingNo || reg?.buildingNo || '',
     street: foundStore?.street || reg?.street || '',
     locality: foundStore?.locality || reg?.locality || '',
@@ -76,13 +79,12 @@ export default function MerchantStorePage() {
   const [phone, setPhone] = useState(merchantStore.phone || user?.mobile || '');
   const [alternateMobile, setAlternateMobile] = useState(merchantStore.alternateMobile || '');
   const [address, setAddress] = useState(merchantStore.address || '');
-  const [googleMapsLink, setGoogleMapsLink] = useState(merchantStore.googleMapsLink || `https://maps.google.com/?q=${merchantStore.lat},${merchantStore.lng}`);
+  const [googleMapsLink, setGoogleMapsLink] = useState(merchantStore.googleMapsLink || '');
   
-  const [location, setLocation] = useState<LocationCoordinates>({
-    lat: merchantStore.lat,
-    lng: merchantStore.lng,
-    formattedAddress: merchantStore.formattedAddress || merchantStore.address,
-  });
+  const [pin, setPin] = useState<VerifiedMapPin | null>(() => hasVerifiedStorePin(foundStore) ? {
+    lat: foundStore.lat, lng: foundStore.lng, googleMapsLink: foundStore.googleMapsLink, label: foundStore.name,
+  } : null);
+  const [saveError, setSaveError] = useState('');
 
   const [workingDays, setWorkingDays] = useState<string[]>(
     merchantStore.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -105,69 +107,8 @@ export default function MerchantStorePage() {
   const [isSaved, setIsSaved] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Auto-extract latitude and longitude whenever the Google Maps Link changes
-  const handleGoogleMapsLinkChange = (linkVal: string) => {
-    setGoogleMapsLink(linkVal);
-    const parsedCoords = parseCoordinatesFromGoogleMapsLink(linkVal);
-    if (parsedCoords) {
-      setLocation((prev) => ({
-        ...prev,
-        lat: parsedCoords.lat,
-        lng: parsedCoords.lng,
-      }));
-    }
-  };
-
-  // Sync uploaded registration data & merchantStore changes to form state
-  React.useEffect(() => {
-    if (merchantStore) {
-      if (merchantStore.name) setShopName(merchantStore.name);
-      if (merchantStore.description) setShopDescription(merchantStore.description);
-      if (merchantStore.image) setShopLogoUrl(merchantStore.image);
-      if (merchantStore.phone) setPhone(merchantStore.phone);
-      if (merchantStore.alternateMobile) setAlternateMobile(merchantStore.alternateMobile);
-      if (merchantStore.address) setAddress(merchantStore.address);
-      if (merchantStore.googleMapsLink) {
-        setGoogleMapsLink(merchantStore.googleMapsLink);
-        const parsedCoords = parseCoordinatesFromGoogleMapsLink(merchantStore.googleMapsLink);
-        if (parsedCoords) {
-          setLocation({
-            lat: parsedCoords.lat,
-            lng: parsedCoords.lng,
-            formattedAddress: merchantStore.formattedAddress || merchantStore.address || 'Bengaluru',
-          });
-        } else {
-          setLocation({
-            lat: merchantStore.lat || 12.9716,
-            lng: merchantStore.lng || 77.5946,
-            formattedAddress: merchantStore.formattedAddress || merchantStore.address || 'Bengaluru',
-          });
-        }
-      } else {
-        setLocation({
-          lat: merchantStore.lat || 12.9716,
-          lng: merchantStore.lng || 77.5946,
-          formattedAddress: merchantStore.formattedAddress || merchantStore.address || 'Bengaluru',
-        });
-      }
-      if (merchantStore.workingDays) setWorkingDays(merchantStore.workingDays);
-      if (merchantStore.openingTime) setOpeningTime(merchantStore.openingTime);
-      if (merchantStore.closingTime) setClosingTime(merchantStore.closingTime);
-      if (merchantStore.weeklyHoliday) setWeeklyHoliday(merchantStore.weeklyHoliday);
-      if (merchantStore.pickupInstructions) setPickupInstructions(merchantStore.pickupInstructions);
-
-      // Section 4 Business Registration & Pharmacy Licence Information from Firebase
-      setGstin(merchantStore.gstin || reg?.gstin || '');
-      setBusinessLicenceNo(merchantStore.businessLicenceNo || reg?.businessLicenceNo || '');
-      setDrugLicenceNo(merchantStore.drugLicenceNo || reg?.drugLicenceNo || '');
-      setDrugLicenceExpiry(merchantStore.drugLicenceExpiry || reg?.drugLicenceExpiry || '');
-      setDrugLicenceDocUrl(merchantStore.drugLicenceDocUrl || reg?.drugLicenceDocUrl || '');
-      setPharmacistName(merchantStore.pharmacistName || reg?.pharmacistName || '');
-      setPharmacistRegNo(merchantStore.pharmacistRegNo || reg?.pharmacistRegNo || '');
-    }
-  }, [foundStore, user]);
-
   const handleDayToggle = (day: string) => {
+    setIsSaved(false);
     setWorkingDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
     );
@@ -175,19 +116,23 @@ export default function MerchantStorePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError('');
+    const changed = googleMapsLink !== (shortMapsLink(foundStore?.googleMapsLink ?? '') ?? '');
+    const needsVerification = changed || Boolean(pin && foundStore && !hasVerifiedStorePin(foundStore));
+    if (needsVerification && (!pin || shortMapsLink(googleMapsLink) !== pin.googleMapsLink)) {
+      setSaveError('Verify your Google Maps Share link before saving it.');
+      return;
+    }
     setIsLoading(true);
-
-    await updateStoreProfile(merchantStore.id, {
-      name: shopName,
+    try {
+      await updateStoreProfile(merchantStore.id, {
+        name: shopName,
       description: shopDescription,
       image: shopLogoUrl,
       phone,
       alternateMobile,
       address,
-      formattedAddress: location.formattedAddress,
-      lat: location.lat,
-      lng: location.lng,
-      googleMapsLink,
+      ...(needsVerification ? { googleMapsLink } : {}),
       workingDays,
       openingTime,
       closingTime,
@@ -201,55 +146,44 @@ export default function MerchantStorePage() {
       drugLicenceDocUrl,
       pharmacistName,
       pharmacistRegNo,
-    });
-
-    setIsLoading(false);
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 2500);
+      });
+      setIsSaved(true);
+    } catch (failure) {
+      setSaveError(failure instanceof Error ? failure.message : 'Store changes could not be saved.');
+      return;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">Edit Store Profile</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Edit Store Profile</h1>
           <p className="text-xs text-slate-500">
             Update store information, operating hours, location pin, and pharmacy licence details.
           </p>
         </div>
         <Badge variant="teal" className="bg-brand-navy text-white px-3 py-1">
-          Store Status: {merchantStore.status || 'APPROVED'}
+          {foundStore.discoverable === false ? 'Private store' : merchantStore.status || 'APPROVED'}
         </Badge>
       </div>
 
-      {isSaved && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-2xl flex items-center gap-2 shadow-xs">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-          <span>Store Profile Saved & Updated Successfully!</span>
-        </div>
-      )}
-
-      {/* Protected Fields Notice (Requirement 10) */}
-      <div className="bg-slate-100 p-3.5 rounded-2xl border border-slate-200 flex items-center gap-2 text-xs text-slate-600">
-        <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-        <span>
-          <strong>Protected System Fields:</strong> Owner ID ({merchantStore.ownerId || 'System'}), Approval Status, and Admin Roles cannot be modified directly.
-        </span>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} onChangeCapture={() => { setIsSaved(false); setSaveError(''); }} className="space-y-6">
         {/* SECTION 1: STORE IDENTIFICATION & DESCRIPTION */}
-        <Card className="p-6 space-y-4">
+        <Card className="space-y-4 p-4 sm:p-6">
           <h3 className="text-base font-extrabold text-slate-900 border-b border-slate-100 pb-2">
             1. Store Identity & Description
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                Shop Name *
+              <label htmlFor="store-name" className="block text-sm font-semibold text-slate-700 mb-1">
+                Shop name
               </label>
               <Input
+                id="store-name"
                 value={shopName}
                 onChange={(e) => setShopName(e.target.value)}
                 placeholder="e.g. Greenway Pharmacy"
@@ -258,14 +192,17 @@ export default function MerchantStorePage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                Primary Phone Number *
+              <label htmlFor="store-phone" className="block text-sm font-semibold text-slate-700 mb-1">
+                Phone number {foundStore.discoverable === false ? '(optional)' : ''}
               </label>
               <Input
+                id="store-phone"
+                type="tel"
+                autoComplete="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+91 98765 43210"
-                required
+                required={foundStore.discoverable !== false}
               />
             </div>
 
@@ -307,7 +244,7 @@ export default function MerchantStorePage() {
         </Card>
 
         {/* SECTION 2: LOCATION & MAP PIN */}
-        <Card className="p-6 space-y-4">
+        <Card className="space-y-4 p-4 sm:p-6">
           <h3 className="text-base font-extrabold text-slate-900 border-b border-slate-100 pb-2">
             2. Shop Address & Location Pin
           </h3>
@@ -324,41 +261,16 @@ export default function MerchantStorePage() {
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                Google Maps Location Link
-              </label>
-              <Input
-                value={googleMapsLink}
-                onChange={(e) => handleGoogleMapsLinkChange(e.target.value)}
-                placeholder="https://maps.google.com/?q=12.9716,77.5946"
-              />
-              <div className="mt-1.5 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 font-medium">Extracted Pin Coordinates:</span>
-                <span className="font-mono font-bold text-brand-teal bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-                  Lat: {location.lat.toFixed(6)}, Lng: {location.lng.toFixed(6)}
-                </span>
-              </div>
-            </div>
+            <GoogleMapsLinkField value={googleMapsLink}
+              onChange={(value) => { setIsSaved(false); setPin(null); setGoogleMapsLink(value); }}
+              pin={pin} onVerify={(verified) => { setPin(verified); setGoogleMapsLink(verified.googleMapsLink); }} />
           </div>
+          {foundStore && !hasVerifiedStorePin(foundStore) && !pin && <p className="text-sm text-amber-800">Add a verified pin before this store can appear in distance and map results.</p>}
 
-          {/* Interactive Map Preview */}
-          <div className="space-y-2">
-            <label className="block text-[11px] font-bold text-slate-700 uppercase">
-              Google Maps Location Pin Preview
-            </label>
-            <div className="h-56 rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
-              <GoogleMapContainer
-                userLocation={{ lat: location.lat, lng: location.lng }}
-                radiusKm={2}
-                stores={[{ ...merchantStore, lat: location.lat, lng: location.lng, name: shopName }]}
-              />
-            </div>
-          </div>
         </Card>
 
         {/* SECTION 3: WORKING HOURS & PICKUP INSTRUCTIONS */}
-        <Card className="p-6 space-y-4">
+        <Card className="space-y-4 p-4 sm:p-6">
           <h3 className="text-base font-extrabold text-slate-900 border-b border-slate-100 pb-2">
             3. Business Hours & Pickup Guidelines
           </h3>
@@ -438,7 +350,7 @@ export default function MerchantStorePage() {
         </Card>
 
         {/* SECTION 4: GSTIN & PHARMACY LICENCE INFORMATION */}
-        <Card className="p-6 space-y-4">
+        <Card className="space-y-4 p-4 sm:p-6">
           <h3 className="text-base font-extrabold text-slate-900 border-b border-slate-100 pb-2">
             4. Business Registration & Pharmacy Licence Information
           </h3>
@@ -521,7 +433,10 @@ export default function MerchantStorePage() {
           </div>
         </Card>
 
-        {/* Submit Action */}
+        {isSaved && <p role="status" className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm font-medium text-teal-900">
+          <CheckCircle2 size={18} aria-hidden="true" /> Store profile saved.
+        </p>}
+        {saveError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{saveError}</p>}
         <Button
           type="submit"
           variant="teal"

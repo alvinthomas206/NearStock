@@ -25,7 +25,7 @@ export default function TermsPage() {
             <FileText className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900">Terms of Service (Draft)</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Terms of Service (Draft)</h1>
             <p className="text-xs text-slate-500">Terms governing pharmacy reservations and merchant listings.</p>
           </div>
         </div>

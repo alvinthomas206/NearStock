@@ -9,6 +9,7 @@ import { MapPin, Phone, Star, Navigation, Heart } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
+import { shortMapsLink } from '@/lib/maps';
 import { useApp } from '@/lib/store';
 
 interface StoreCardProps {
@@ -19,10 +20,8 @@ export const StoreCard: React.FC<StoreCardProps> = ({ store }) => {
   const { savedStoreIds, toggleSaveStore } = useApp();
   const isSaved = savedStoreIds.includes(store.id);
 
-  const openDirections = () => {
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${store.lat},${store.lng}`;
-    window.open(url, '_blank');
-  };
+  const mapsLink = store?.locationVerifiedAt ? shortMapsLink(store.googleMapsLink ?? '') : null;
+  const openDirections = () => { if (mapsLink) window.open(mapsLink, '_blank', 'noopener,noreferrer'); };
 
   return (
     <Card className="p-4 hover:border-brand-teal/40 transition-all">
@@ -59,17 +58,17 @@ export const StoreCard: React.FC<StoreCardProps> = ({ store }) => {
           <p className="text-xs text-slate-500 truncate mt-0.5">{store.formattedAddress}</p>
 
           <div className="flex items-center gap-3 mt-2 text-xs">
-            <div className="flex items-center gap-1 font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
+            {typeof store.rating === 'number' && <div className="flex items-center gap-1 font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
               <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-              <span>{store.rating || 4.8}</span>
-            </div>
+              <span>{store.rating}</span>
+            </div>}
             <span className="flex items-center gap-1 text-brand-teal font-semibold">
               <MapPin className="w-3.5 h-3.5" />
               {formatDistanceKm(store.distanceKm)}
             </span>
-            <Badge variant="teal" className="text-[10px] py-0">
-              Open
-            </Badge>
+            {typeof store.isOpen === 'boolean' && <Badge variant={store.isOpen ? 'teal' : 'outline'} className="text-[10px] py-0">
+              {store.isOpen ? 'Open' : 'Closed'}
+            </Badge>}
           </div>
         </div>
       </div>
@@ -87,7 +86,7 @@ export const StoreCard: React.FC<StoreCardProps> = ({ store }) => {
         <Button
           size="sm"
           variant="teal"
-          onClick={openDirections}
+          onClick={openDirections} disabled={!mapsLink}
           className="flex-1 gap-1.5 text-xs shadow-xs"
         >
           <Navigation className="w-3.5 h-3.5" />
