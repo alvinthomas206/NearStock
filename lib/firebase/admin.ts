@@ -7,9 +7,32 @@ function setting(value: string | undefined) {
   return value?.trim().replace(/^(["'])([\s\S]*)\1$/, '$2').trim();
 }
 
-const projectId = setting(process.env.FIREBASE_PROJECT_ID);
-const clientEmail = setting(process.env.FIREBASE_CLIENT_EMAIL);
-const privateKey = setting(process.env.FIREBASE_PRIVATE_KEY)?.replace(/\\+(?:r\\+)?n/g, '\n');
+function hostedCredentials() {
+  const encoded = setting(process.env.NEARSTOCK_FIREBASE_SERVICE_ACCOUNT_BASE64);
+  if (!encoded) return undefined;
+  try {
+    const value = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+    if (typeof value.FIREBASE_PROJECT_ID !== 'string' || typeof value.FIREBASE_CLIENT_EMAIL !== 'string' ||
+      typeof value.FIREBASE_PRIVATE_KEY !== 'string' ||
+      (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== value.FIREBASE_PROJECT_ID)) {
+      throw new Error('Firebase project configuration does not match');
+    }
+    return {
+      projectId: value.FIREBASE_PROJECT_ID as string,
+      clientEmail: value.FIREBASE_CLIENT_EMAIL as string,
+      privateKey: value.FIREBASE_PRIVATE_KEY as string,
+    };
+  } catch {
+    console.warn('Hosted Firebase service account configuration is invalid or targets a different project.');
+    return { projectId: '', clientEmail: '', privateKey: '' };
+  }
+}
+
+const serviceAccount = hostedCredentials();
+const projectId = setting(serviceAccount?.projectId ?? process.env.FIREBASE_PROJECT_ID);
+const clientEmail = setting(serviceAccount?.clientEmail ?? process.env.FIREBASE_CLIENT_EMAIL);
+const privateKey = setting(serviceAccount?.privateKey ?? process.env.FIREBASE_PRIVATE_KEY)?.replace(/\\+(?:r\\+)?n/g, '\n');
+
 const missingSettings = [
   !projectId && 'FIREBASE_PROJECT_ID',
   !clientEmail && 'FIREBASE_CLIENT_EMAIL',
