@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -71,6 +72,9 @@ export async function POST(request: Request) {
       if (id && !previous.exists) throw new PosError('Record not found.', 404);
       if (!id && previous.exists) return previous.data();
 
+      const config = await merchantSettings(db, uid, tx);
+      enforceModules(config, kind);
+      if (kind === 'customers' && values.creditLimitPaise !== undefined && !config.enabled.credit) enforceModules(config, 'credit');
       const before = contacts(previous.data() as Party | undefined);
       const after = contacts(values);
       const contactRefs = business.ref.collection('partyContacts');
@@ -84,7 +88,7 @@ export async function POST(request: Request) {
       const at = new Date().toISOString();
       const { creditLimitPaise, ...record } = values;
       const next: Party = {
-        ...record, ...(kind === 'customers' ? { creditLimitPaise: creditLimitPaise ?? null } : {}),
+        ...record, ...(kind === 'customers' ? { creditLimitPaise: creditLimitPaise === undefined ? previous.get('creditLimitPaise') ?? null : creditLimitPaise } : {}),
         id: ref.id, balancePaise: previous.get('balancePaise') ?? 0,
       };
       for (const { value, index } of indexes) {
@@ -121,6 +125,7 @@ export async function PATCH(request: Request) {
         }
         return previous.data();
       }
+      enforceModules(await merchantSettings(db, uid, tx), 'collections');
       const amountDue = Number(account.get('balancePaise') ?? 0);
       if (amountPaise > amountDue) throw new PosError('Collection exceeds the customer’s outstanding balance.', 409);
       const entry = { id: ref.id, at: new Date().toISOString(), kind: 'COLLECTION', sourceId: requestId,

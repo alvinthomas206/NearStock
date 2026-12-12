@@ -1,3 +1,4 @@
+import { merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { adminDb } from '@/lib/firebase/admin';
@@ -80,6 +81,11 @@ export async function POST(request: Request) {
         throw new InventoryError('Approved access to this branch is required.', 403);
       }
 
+      const config = await merchantSettings(db, actor.uid, tx);
+      if (data.action === 'stock') {
+        const feature = { COUNT: 'adjustment', RECEIPT: 'stockIn', DAMAGE: 'stockOut', RETURN: 'stockIn', TRANSFER: 'transfer' } as const;
+        if (!config.enabled[feature[data.reason]]) throw new InventoryError('This stock action is disabled in Merchant Settings.', 403);
+      }
       if (data.action === 'create') {
         if (product) {
           if (product.storeId !== storeId) throw new InventoryError('Product request is already in use.');
@@ -135,7 +141,7 @@ export async function POST(request: Request) {
         writeStockMovement(tx, target.ref, { ...event, kind: 'TRANSFER_IN', sourceId: ref.id }, targetBefore, moveStock(targetBefore, data.quantity));
       }
       writeStockMovement(tx, ref, { ...event, ...(data.destinationId ? { sourceId: data.destinationId } : {}) }, before, after,
-        { threshold: product.lowStockThreshold ?? 3, ownerId: actor.uid, name: product.name });
+        config.enabled.lowStock ? { threshold: product.lowStockThreshold ?? 3, ownerId: actor.uid, name: product.name } : undefined);
       return { ...product, ...after, updatedAt: at };
     });
     return NextResponse.json({ product });

@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { access, failure, identifier, payment, verifyBranch } from '@/lib/firebase/pos-server';
@@ -83,6 +84,8 @@ export async function POST(request: Request) {
           if (batch.fingerprint !== fingerprint) throw new PosError('This allocation ID is already in use.', 409);
           return { batch };
         }
+        const config = await merchantSettings(db, uid, tx);
+        enforceModules(config, 'offline');
         if (register?.status !== 'OPEN') throw new PosError('Open today’s register before allocating offline stock.', 409);
         const counterRef = db.collection('businesses').doc(uid).collection('posSequences').doc('offline-terminal-batches');
         const counter = Number((await tx.get(counterRef)).get('last') ?? 0) + 1;
@@ -90,13 +93,13 @@ export async function POST(request: Request) {
           throw new PosError('The offline document sequence requires review.', 409);
         }
         const snapshots = await Promise.all(data.items.map(({ productId }) => tx.get(db.collection('products').doc(productId))));
-        const gstin = String(branch.get('gstin') ?? '').trim().toUpperCase();
+        const gstin = config.enabled.gst ? String(branch.get('gstin') ?? '').trim().toUpperCase() : '';
         const lines = snapshots.map((snapshot, index): AllocationLine => {
           const product = snapshot.data() as Product | undefined;
           if (!product?.isActive || product.storeId !== data.storeId) throw new PosError('An item is unavailable at this branch.', 409);
           const units = data.items[index].quantity;
           const unitPricePaise = product.pricePaise ?? Math.round(product.price * 100);
-          const gstRateBps = product.gstRateBps ?? 0;
+          const gstRateBps = config.enabled.gst ? product.gstRateBps ?? 0 : 0;
           if (gstRateBps && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
             throw new PosError('Set a valid branch GSTIN before allocating taxable stock.', 409);
           }

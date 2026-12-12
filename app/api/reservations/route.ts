@@ -4,6 +4,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { adminDb } from '@/lib/firebase/admin';
 import { reservationName } from '../../../lib/reservation-name';
+import { merchantSettings } from '@/lib/firebase/merchant-modules';
+import { HOLD_OPTIONS } from '@/lib/merchant-modules';
 import { verifyBearer } from '@/lib/firebase/server-auth';
 import { calculateReservationFeeDetails } from '@/lib/utils';
 import { hasVerifiedStorePin } from '@/lib/maps';
@@ -15,7 +17,7 @@ const id = z.string().min(1).max(160).refine((value) => !value.includes('/'));
 const booking = z.object({
   requestId: z.string().uuid(), productId: id, storeId: id,
   quantity: z.number().int().min(1).max(1000),
-  durationMinutes: z.union([z.literal(60), z.literal(120)]).default(60),
+  durationMinutes: z.number().refine((value) => HOLD_OPTIONS.some((option) => value === option)).optional(),
   offer: z.object({ requestId: id, offerId: id }).optional(),
 });
 const change = z.object({
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
   if (!actor) return NextResponse.json({ error: 'Sign in to continue' }, { status: 401 });
   const input = booking.safeParse(await request.json().catch(() => null));
   if (!input.success) return NextResponse.json({ error: 'Invalid reservation' }, { status: 400 });
-  const { requestId, productId, storeId, quantity, durationMinutes, offer } = input.data;
+  const { requestId, productId, storeId, quantity, durationMinutes: quotedMinutes, offer } = input.data;
   try {
     const reservation = await db.runTransaction(async (tx) => {
       const ref = db.collection('reservations').doc(`${actor.uid}-${requestId}`);
@@ -82,7 +84,7 @@ export async function POST(request: Request) {
       if (existing.exists) {
         const prior = existing.data()!;
         if (prior.productId !== productId || prior.storeId !== storeId || prior.quantity !== quantity ||
-          prior.reservationDurationMinutes !== durationMinutes) throw new BookingError('This booking ID was already used', 409);
+          (quotedMinutes !== undefined && prior.reservationDurationMinutes !== quotedMinutes)) throw new BookingError('This booking ID was already used', 409);
         return prior;
       }
       const productRef = db.collection('products').doc(productId);
@@ -102,6 +104,11 @@ export async function POST(request: Request) {
       if (review.get('status') !== 'APPROVED') throw new BookingError('Listing unavailable', 404);
       if (product.requiresPrescription) {
         throw new BookingError('Prescription booking is unavailable until secure uploads are configured.', 422);
+      }
+      const { preBooking, holdMinutes: durationMinutes } = await merchantSettings(db, store.ownerId, tx);
+      if (!preBooking) throw new BookingError('This store is currently accepting walk-ins only.', 409);
+      if (quotedMinutes !== undefined && quotedMinutes !== durationMinutes) {
+        throw new BookingError('The pickup window changed. Reload the booking to review the new duration.', 409);
       }
       const availableStock = balanceOf(product).stock;
       if (availableStock < (product.stockVisibility === 'STATUS' && !offer ? 1 : quantity) ||

@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/lib/store';
@@ -15,10 +17,17 @@ type Movement = { id: string; kind: string; at: string; onHandDelta: number; res
 const control = 'h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm';
 
 export default function InventoryPage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { user, stores, products, moveInventory } = useApp();
   const [branch, setBranch] = useState('');
   const [selected, setSelected] = useState('');
-  const [reason, setReason] = useState<Reason>('RECEIPT');
+  const actions = [
+    ['RECEIPT','Receive stock','stockIn'], ['RETURN','Receive returned units','stockIn'], ['DAMAGE','Remove damaged units','stockOut'],
+    ['COUNT','Correct physical count','adjustment'], ['TRANSFER','Transfer to another branch','transfer'],
+  ] as const;
+  const availableActions = actions.filter(([, , module]) => enabled[module]);
+  const [selectedReason, setReason] = useState<Reason>('RECEIPT');
+  const reason = availableActions.find(([value]) => value === selectedReason)?.[0] ?? availableActions[0]?.[0] ?? 'COUNT';
   const [quantity, setQuantity] = useState('');
   const [destinationId, setDestinationId] = useState('');
   const [countBaseline, setCountBaseline] = useState<number>();
@@ -113,12 +122,10 @@ export default function InventoryPage() {
                 <div key={label} className="rounded-xl bg-slate-50 p-3"><dt className="text-slate-600">{label}</dt><dd className="font-bold">{count}</dd></div>
               ))}
             </dl>
-            <form onSubmit={submit} className="space-y-3">
+            {availableActions.length > 0 && <form onSubmit={submit} className="space-y-3">
               <label className="block space-y-1 text-sm font-semibold">Movement
                 <select className={control} value={reason} onChange={(event) => { setReason(event.target.value as Reason); setQuantity(''); setCountBaseline(undefined); }}>
-                  <option value="RECEIPT">Receive stock</option><option value="RETURN">Receive returned units</option>
-                  <option value="DAMAGE">Remove damaged units</option><option value="COUNT">Correct physical count</option>
-                  <option value="TRANSFER">Transfer to another branch</option>
+                  {availableActions.map(([value,label]) => <option value={value} key={value}>{label}</option>)}
                 </select>
               </label>
               {reason === 'TRANSFER' && <label className="block space-y-1 text-sm font-semibold">Destination
@@ -134,7 +141,7 @@ export default function InventoryPage() {
               {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
               {saved && <p role="status" className="text-sm text-teal-700">{saved}</p>}
               <Button type="submit" variant="teal" isLoading={busy}>Record movement</Button>
-            </form>
+            </form>}
             <section aria-label="Stock history" className="border-t border-slate-200 pt-4">
               <h3 className="font-semibold">Movement history</h3>
               {historyState === 'loading' ? <p role="status" className="mt-2 text-sm">Loading history…</p>

@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,6 +17,7 @@ type Report = {
 };
 
 export default function ReportsPage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { stores, user } = useApp();
   const branches = stores.filter((store) => store.ownerId === user?.id && store.status === 'APPROVED' && store.locationType !== 'WAREHOUSE');
   const [selected, setSelected] = useState('');
@@ -66,7 +69,7 @@ export default function ReportsPage() {
           <div aria-hidden="true" className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-teal-600" style={{ width: `${item.totalPaise / peak * 100}%` }} /></div>
         </div>)}
       </Card>
-      <Card className="space-y-3">
+      {enabled.productReports && <Card className="space-y-3">
         <h2 className="text-lg font-bold">Top products by units billed</h2>
         {report.products.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
           <thead><tr><th scope="col">Product</th><th scope="col">Units</th><th scope="col">Billed</th></tr></thead>
@@ -74,7 +77,7 @@ export default function ReportsPage() {
             <td className="py-2 pr-2">{item.name}</td><td className="pr-2">{item.units}</td><td className="whitespace-nowrap">{formatMoney(item.totalPaise)}</td>
           </tr>)}</tbody>
         </table></div> : <p className="text-sm text-slate-600">No products billed for this period.</p>}
-      </Card>
+      </Card>}
       <Card className="space-y-3">
         <h2 className="text-lg font-bold">Current stock</h2>
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">

@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -21,6 +23,7 @@ export default function Page() {
 }
 
 function DetailPage({ id }: { id: string }) {
+  const { settings: { enabled } } = useMerchantModules();
   const branch = useSearchParams().get('branch') ?? '';
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState('');
@@ -76,7 +79,7 @@ function DetailPage({ id }: { id: string }) {
       <ul className="divide-y divide-slate-100">{order.lines.map((line) => <li key={line.productId} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
         <strong>{line.name}</strong><span>{order.received[line.productId] ?? 0} / {line.quantity} received · {formatMoney(line.unitCostPaise)} each</span>
       </li>)}</ul>
-      {!!remaining.length && <form className="space-y-3 border-t border-slate-200 pt-3" onSubmit={(event) => void submit(event, 'RECEIVE', (fields) => ({
+      {enabled.grn && !!remaining.length && <form className="space-y-3 border-t border-slate-200 pt-3" onSubmit={(event) => void submit(event, 'RECEIVE', (fields) => ({
         note: fields.get('note'), lines: itemEntries(fields, remaining.map((item) => item.productId)),
       }))}>
         <h3 className="font-semibold">Receive goods</h3>
@@ -92,7 +95,7 @@ function DetailPage({ id }: { id: string }) {
       {!receipts.length && <p className="text-sm text-slate-600">No goods received yet.</p>}
       {receipts.map((receipt) => <section key={receipt.id} className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
         <p><strong>{new Date(receipt.at).toLocaleDateString('en-IN')}</strong> · {formatMoney(receipt.totals.totalPaise)} · {receipt.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}</p>
-        {receipt.invoiceId ? <p className="text-teal-700">Supplier invoice posted</p> : <form className="grid items-end gap-2 sm:grid-cols-3" onSubmit={(event) => void submit(event, 'INVOICE', (fields) => ({
+        {receipt.invoiceId ? <p className="text-teal-700">Supplier invoice posted</p> : enabled.purchaseRegister && <form className="grid items-end gap-2 sm:grid-cols-3" onSubmit={(event) => void submit(event, 'INVOICE', (fields) => ({
           receiptId: receipt.id, reference: fields.get('reference'), date: fields.get('date'),
         }))}>
           <label>Supplier invoice number<Input name="reference" maxLength={150} required /></label>
@@ -110,7 +113,7 @@ function DetailPage({ id }: { id: string }) {
         return <section key={invoice.id} className="space-y-3 rounded-xl border border-slate-200 p-3">
           <p className="text-sm font-semibold">{invoice.reference} · {invoice.date}</p>
           <p className="text-sm text-slate-600">{formatMoney(invoice.totals.totalPaise)} billed · {formatMoney(invoice.paidPaise)} paid · {formatMoney(Math.abs(invoice.balancePaise))} {invoice.balancePaise < 0 ? 'supplier credit' : 'outstanding'}</p>
-          {invoice.balancePaise > 0 && <details><summary className="cursor-pointer text-sm font-semibold text-brand-teal">Record supplier payment</summary>
+          {enabled.purchaseRegister && invoice.balancePaise > 0 && <details><summary className="cursor-pointer text-sm font-semibold text-brand-teal">Record supplier payment</summary>
             <form className="mt-2 grid items-end gap-2 sm:grid-cols-2" onSubmit={(event) => void submit(event, 'PAY', (fields) => ({
               invoiceId: invoice.id, amountPaise: parsePaise(String(fields.get('amount') ?? '')), method: fields.get('method'), reference: fields.get('reference'),
             }))}>
@@ -120,7 +123,7 @@ function DetailPage({ id }: { id: string }) {
               <Button type="submit" variant="outline" isLoading={busy}>Record payment</Button>
             </form>
           </details>}
-          {!!returnable.length && <details><summary className="cursor-pointer text-sm font-semibold text-brand-teal">Return goods to supplier</summary>
+          {enabled.purchaseReturns && !!returnable.length && <details><summary className="cursor-pointer text-sm font-semibold text-brand-teal">Return goods to supplier</summary>
             <form className="mt-2 grid gap-2 sm:grid-cols-2" onSubmit={(event) => void submit(event, 'RETURN', (fields) => ({
               invoiceId: invoice.id, note: fields.get('note'), lines: itemEntries(fields, returnable.map((item) => item.productId)),
             }))}>

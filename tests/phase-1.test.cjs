@@ -63,6 +63,8 @@ test('reservation commands reject invalid quantities before touching stock', asy
     '@/lib/firebase/server-auth': { verifyBearer: async () => ({ uid: 'customer' }) },
     '@/lib/utils': {},
     '@/lib/maps': {},
+    '@/lib/merchant-modules': require('../lib/merchant-modules.ts'),
+    '@/lib/firebase/merchant-modules': {},
     '@/lib/inventory': {},
     '@/lib/firebase/inventory-server': {},
   });

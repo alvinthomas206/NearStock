@@ -19,6 +19,10 @@ function load(filename, imports = {}) {
   loaded._compile(compiled.outputText, absolute);
   return loaded.exports;
 }
+const moduleDefinitions = load('lib/merchant-modules.ts');
+const moduleSupport = load('lib/firebase/merchant-modules.ts', {
+  '../merchant-modules': moduleDefinitions, '../pos': load('lib/pos.ts'),
+});
 const inventory = load('lib/inventory.ts');
 const ledger = load('lib/firebase/inventory-server.ts', { '../inventory': inventory });
 const maps = load('lib/maps.ts');
@@ -85,6 +89,8 @@ function route(endpoint, db) {
     '@/lib/firebase/admin': { adminDb: db },
     '@/lib/firebase/server-auth': { verifyBearer: async (request) => ({ uid: request.headers.get('x-actor') }) },
     '@/lib/utils': utils,
+    '@/lib/merchant-modules': moduleDefinitions,
+    '@/lib/firebase/merchant-modules': moduleSupport,
     '../../../lib/reservation-name': load('lib/reservation-name.ts'),
     '@/lib/maps': maps,
     '@/lib/inventory': inventory,
@@ -117,6 +123,7 @@ test('customer request waits for merchant confirmation and does not consume stoc
   const { reservation } = await first.json();
   assert.equal(first.status, 200);
   assert.equal(reservation.status, 'PENDING');
+  assert.equal(reservation.reservationDurationMinutes, 120);
   assert.equal(reservation.customerName, 'Pickup Customer');
   assert.equal(reservation.pickupCode, '');
   assert.equal(db.docs.get('products/tea').stock, 1);
@@ -218,4 +225,18 @@ test('expiry releases a Firestore-backed hold once and clears the deadline', asy
     if (previousSecret === undefined) delete process.env.RESERVATION_EXPIRY_SECRET;
     else process.env.RESERVATION_EXPIRY_SECRET = previousSecret;
   }
+});
+
+test('booking uses the merchant pickup window and rejects stale quotes and disabled pre-booking', async () => {
+  const path = 'businesses/owner/settings/modules';
+  const db = seed({ [path]: { preBooking: true, holdMinutes: 45 } });
+  const bookings = route('reservations', db);
+  const input = { requestId: crypto.randomUUID(), productId: 'tea', storeId: 'branch-a', quantity: 1 };
+  assert.equal((await bookings.POST(request('customer', 'POST', { ...input, durationMinutes: 60 }))).status, 409);
+  const confirmedWindow = await bookings.POST(request('customer', 'POST', { ...input, durationMinutes: 45 }));
+  assert.equal(confirmedWindow.status, 200);
+  assert.equal((await confirmedWindow.json()).reservation.reservationDurationMinutes, 45);
+  db.docs.set(path, { preBooking: false, holdMinutes: 15 });
+  assert.equal((await bookings.POST(request('customer', 'POST', { ...input, requestId: crypto.randomUUID() }))).status, 409);
+  assert.equal((await bookings.POST(request('customer', 'POST', { ...input, durationMinutes: 45 }))).status, 200);
 });

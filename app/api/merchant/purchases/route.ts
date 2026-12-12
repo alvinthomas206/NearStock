@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -77,6 +78,10 @@ export async function POST(request: Request) {
         if (existing.get('fingerprint') !== fingerprint) throw new PosError('Purchase request ID was already used.', 409);
         return existing.get('result');
       }
+      const configuration = await merchantSettings(db, uid, tx);
+      const moduleByAction = { ORDER: 'purchases', RECEIVE: 'grn', INVOICE: 'purchaseRegister',
+        PAY: 'purchaseRegister', RETURN: 'purchaseReturns' } as const;
+      enforceModules(configuration, moduleByAction[data.action]);
       const order = orderSnap.data() as PurchaseOrder | undefined;
       if (data.action !== 'ORDER' && !order) throw new PosError('Purchase order not found.', 404);
       const business = db.collection('businesses').doc(uid);

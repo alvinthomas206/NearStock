@@ -23,6 +23,8 @@ const names = load('lib/reservation-name.ts');
 const inventory = load('lib/inventory.ts');
 const stock = load('lib/firebase/inventory-server.ts', { '../inventory': inventory });
 const trade = load('lib/trade.ts');
+const modules = load('lib/merchant-modules.ts');
+const moduleSupport = load('lib/firebase/merchant-modules.ts', { '../merchant-modules': modules, '../pos': pos });
 const accounting = load('lib/accounting.ts', { './pos': pos });
 function fixture(initial = {}) {
   const day = pos.businessDay(new Date());
@@ -97,9 +99,11 @@ function fixture(initial = {}) {
     '../inventory': inventory, '../pos': pos,
   });
   const aliases = {
+    '@/lib/firebase/admin': { adminDb: db },
+    '@/lib/firebase/server-auth': { verifyBearer: async (request) => request.headers.has('x-actor') ? { uid: request.headers.get('x-actor') } : null }, '@/lib/merchant-modules': modules, '@/lib/firebase/merchant-modules': moduleSupport,
     '../../../../lib/reservation-name': names, '@/lib/reservation-name': names, '@/lib/pos': pos, '@/lib/inventory': inventory, '@/lib/firebase/pos-server': support, '@/lib/firebase/inventory-server': stock, '@/lib/trade': trade, '@/lib/accounting': accounting };
   const api = (name, area = 'pos') => load(`app/api/${area ? area + '/' : ''}${name}/route.ts`, aliases);
-  return { docs, day, register, invoices: api('invoices'), offline: api('offline'), accounting: api('accounting', 'merchant'), reports: api('reports', 'merchant'), connect: api('customer-connect', ''), returns: api('returns'), registers: api('register'), parties: api('parties', 'merchant'), purchases: api('purchases', 'merchant') };
+  return { docs, day, register, invoices: api('invoices'), offline: api('offline'), accounting: api('accounting', 'merchant'), reports: api('reports', 'merchant'), modules: api('modules', 'merchant'), inventoryRoute: api('inventory', ''), connect: api('customer-connect', ''), returns: api('returns'), registers: api('register'), parties: api('parties', 'merchant'), purchases: api('purchases', 'merchant') };
 }
 function post(payload, actor = 'owner') {
   return new Request('http://localhost/api', { method: 'POST', headers: { 'x-actor': actor }, body: JSON.stringify(payload) });

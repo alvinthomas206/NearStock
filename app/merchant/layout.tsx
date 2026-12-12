@@ -4,6 +4,8 @@ import React, { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useApp } from '@/lib/store';
 import { MerchantSidebar } from '@/components/layout/MerchantSidebar';
+import { MerchantModulesProvider, useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+import { pageModules } from '@/lib/merchant-modules';
 import { MerchantHeader } from '@/components/layout/MerchantHeader';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -74,12 +76,20 @@ export default function MerchantLayout({ children }: { children: React.ReactNode
     );
   }
 
+  return <MerchantModulesProvider key={user?.id}><MerchantShell>{children}</MerchantShell></MerchantModulesProvider>;
+}
+
+function MerchantShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { settings, loaded, error } = useMerchantModules();
+  const module = pageModules[pathname];
   return (
     <div className="merchant-shell flex min-h-[100dvh] flex-col bg-[#F5F9FC] antialiased lg:flex-row text-slate-800">
       <MerchantSidebar />
       <div className="merchant-content flex-1 flex flex-col min-w-0">
         <MerchantHeader />
-        <main className="merchant-main mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="merchant-main mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">{module && (error || !loaded || !settings.enabled[module]) ?
+          <p role="status">{error || (loaded ? 'This module is disabled in Merchant Settings.' : 'Loading business settings…')}</p> : children}</main>
       </div>
     </div>
   );

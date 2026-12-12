@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { reservationName } from '../../../../lib/reservation-name';
 import { FieldValue } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
@@ -94,6 +95,15 @@ export async function POST(request: Request) {
         const { fingerprint: storedFingerprint, ...same } = previous.data()!;
         return same as Invoice;
       }
+      const config = await merchantSettings(db, uid, tx);
+      enforceModules(config, 'pos', ...(posted ? [] : ['quotes'] as const));
+      if (data.customerId) enforceModules(config, 'customers');
+      if (data.connectCheckoutId) enforceModules(config, 'connect');
+      if (new Set(data.payments.map((item) => item.method)).size > 1) enforceModules(config, 'split');
+      for (const item of data.payments) enforceModules(config, {
+        CASH: 'cash', UPI: 'upi', CARD: 'card', CREDIT: 'credit',
+      }[item.method] as 'cash' | 'upi' | 'card' | 'credit');
+      if (!config.enabled.gst && (data.taxMode === 'INTERSTATE' || data.customerGstin)) enforceModules(config, 'gst');
       const customerRef = data.customerId ? db.collection('businesses').doc(uid).collection('customers').doc(data.customerId) : null;
       const customer = customerRef ? await tx.get(customerRef) : null;
       if (customer && (!customer.exists || customer.get('active') !== true)) throw new PosError('The selected customer is unavailable.', 409);
@@ -159,7 +169,7 @@ export async function POST(request: Request) {
         return { productId: line.productId, name: product.variant ? `${product.name} · ${product.variant}` : product.name,
           sku: product.sku ?? '', unit: product.unit || 'unit', hsn: product.hsn ?? '',
           quantity: line.quantity, unitPricePaise, itemDiscountPaise: line.discountPaise,
-          gstRateBps: product.gstRateBps ?? 0, taxInclusive: product.taxInclusive ?? false };
+          gstRateBps: config.enabled.gst ? product.gstRateBps ?? 0 : 0, taxInclusive: product.taxInclusive ?? false };
       });
       const amounts = priceInvoice(pricing, data.billDiscountPaise, data.taxMode);
       const payments = tenderTotals(data.payments);
@@ -172,7 +182,7 @@ export async function POST(request: Request) {
       if (payments.CREDIT && typeof limit === 'number' && customerBalance + payments.CREDIT > limit) {
         throw new PosError('This credit sale exceeds the customer’s credit limit.', 409);
       }
-      const gstin = String(branch.get('gstin') ?? '').trim().toUpperCase();
+      const gstin = config.enabled.gst ? String(branch.get('gstin') ?? '').trim().toUpperCase() : '';
       if (pricing.some((line) => line.gstRateBps > 0) && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
         throw new PosError('Set the branch GSTIN before charging configured GST.');
       }
@@ -182,7 +192,7 @@ export async function POST(request: Request) {
       const result: Invoice = {
         id: ref.id, number, kind: data.kind, storeId: data.storeId, storeName: branch.get('name'),
         storeAddress: branch.get('formattedAddress') ?? branch.get('address') ?? '', gstin, createdAt: at, day,
-        taxMode: data.taxMode, supplyState: data.supplyState, customerName: pickupName || (customer?.get('name') ?? data.customerName), customerGstin: customer?.get('gstin') ?? data.customerGstin,
+        taxMode: data.taxMode, supplyState: data.supplyState, customerName: pickupName || (customer?.get('name') ?? data.customerName), customerGstin: config.enabled.gst ? customer?.get('gstin') ?? data.customerGstin : '',
         ...(customerRef ? { customerId: customerRef.id } : {}),
         ...amounts, payments: data.payments,
         ...(reservationRef ? { reservationId: reservationRef.id } : {}),
@@ -203,7 +213,7 @@ export async function POST(request: Request) {
       for (const line of stock) {
         writeStockMovement(tx, line.ref, {
           id: `sale-${ref.id}`, sourceId: ref.id, actorUid: uid, kind: reservation?.productId === line.ref.id ? 'RESERVATION_SALE' : 'SALE', at,
-        }, line.before, line.after, { threshold: line.product.lowStockThreshold ?? 3, ownerId: uid, name: line.product.name });
+        }, line.before, line.after, config.enabled.lowStock ? { threshold: line.product.lowStockThreshold ?? 3, ownerId: uid, name: line.product.name } : undefined);
       }
       if (register) tx.update(registerRef, {
         cashSalesPaise: register.cashSalesPaise + payments.CASH,

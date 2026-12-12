@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -16,6 +18,7 @@ const associated = (kind: PartyKind, entry: LedgerEntry) => {
 };
 
 export function PartyDirectory({ kind }: { kind: PartyKind }) {
+  const { settings: { enabled } } = useMerchantModules();
   const [parties, setParties] = useState<Party[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [rows, setRows] = useState<LedgerEntry[]>([]);
@@ -93,7 +96,7 @@ export function PartyDirectory({ kind }: { kind: PartyKind }) {
         </ul>
       </Card>
       <div className="space-y-4">
-        <Card>
+        {enabled[kind] && <Card>
           <h2 className="mb-3 font-bold">{record ? `Edit ${noun}` : `New ${noun}`}</h2>
           <form key={record?.id ?? 'new'} className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
             event.preventDefault();
@@ -104,7 +107,7 @@ export function PartyDirectory({ kind }: { kind: PartyKind }) {
             if (credit && limit === null) { setError('Enter a valid credit limit.'); return; }
             void submit({ kind, id: record?.id, details: {
               name: get('name'), phone: get('phone'), email: get('email'), gstin: get('gstin'), address: get('address'),
-              notes: get('notes'), active: fields.has('active'), creditLimitPaise: limit,
+              notes: get('notes'), active: fields.has('active'), ...(enabled.credit && kind === 'customers' ? { creditLimitPaise: limit } : {}),
             } }, 'POST');
           }}>
             <label className="text-sm">Name<Input required name="name" maxLength={160} defaultValue={record?.name} /></label>
@@ -112,18 +115,18 @@ export function PartyDirectory({ kind }: { kind: PartyKind }) {
             <label className="text-sm">Email<Input name="email" type="email" maxLength={160} defaultValue={record?.email} /></label>
             <label className="text-sm">GSTIN<Input name="gstin" maxLength={15} defaultValue={record?.gstin} /></label>
             <label className="text-sm sm:col-span-2">Address<Input name="address" maxLength={200} defaultValue={record?.address} /></label>
-            {kind === 'customers' && <label className="text-sm">Credit limit (₹)<Input name="credit" inputMode="decimal"
+            {kind === 'customers' && enabled.credit && <label className="text-sm">Credit limit (₹)<Input name="credit" inputMode="decimal"
               defaultValue={record?.creditLimitPaise != null ? (record.creditLimitPaise / 100).toFixed(2) : ''} placeholder="No limit" /></label>}
             <label className="text-sm sm:col-span-2">Notes<textarea name="notes" maxLength={1000} rows={2} defaultValue={record?.notes} className="block w-full rounded-xl border border-slate-200 p-2" /></label>
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="active" defaultChecked={record?.active ?? true} /> Active</label>
             <Button type="submit" variant="teal" isLoading={busy}>Save {noun}</Button>
           </form>
-        </Card>
+        </Card>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {record && <Card className="space-y-3">
           <h2 className="font-bold">Ledger</h2>
           <p className="text-sm text-slate-600">{record.balancePaise < 0 ? 'Credit balance' : 'Outstanding'} <strong>{formatMoney(Math.abs(record.balancePaise))}</strong></p>
-          {kind === 'customers' && record.balancePaise > 0 && <details className="rounded-xl border border-slate-200 p-3">
+          {kind === 'customers' && enabled.collections && record.balancePaise > 0 && <details className="rounded-xl border border-slate-200 p-3">
             <summary className="cursor-pointer text-sm font-semibold">Record collection</summary>
             <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={async (event) => {
               event.preventDefault();

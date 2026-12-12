@@ -1,3 +1,4 @@
+import { merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { adminDb } from '@/lib/firebase/admin';
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
       if (review.get('status') !== 'APPROVED' || account.get('ownerId') !== actor.uid ||
         account.get('status') !== 'APPROVED') return null;
       if (existing.exists) return existing.get('ownerId') === actor.uid ? existing.data() : null;
+      const settings = await merchantSettings(db, actor.uid, tx);
+      if (data.locationType === 'WAREHOUSE' ? !settings.enabled.warehouse : !settings.enabled.branches) return null;
       const createdAt = new Date().toISOString();
       const store = { ...data, lat, lng, googleMapsLink, locationVerifiedAt: createdAt, discoverable: data.locationType === 'STORE' && data.discoverable, id: ref.id, ownerId: actor.uid, formattedAddress: data.address,
         status: 'APPROVED', googlePlaceId: '', phone: '', createdAt };

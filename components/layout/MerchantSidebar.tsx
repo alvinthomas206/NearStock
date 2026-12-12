@@ -18,10 +18,13 @@ import {
 } from 'lucide-react';
 import { Logo } from '../ui/logo';
 import { cn } from '@/lib/utils';
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+import { pageModules } from '@/lib/merchant-modules';
 import { useApp } from '@/lib/store';
 
 export const MerchantSidebar: React.FC = () => {
   const pathname = usePathname();
+  const { settings } = useMerchantModules();
   const router = useRouter();
   const { reservations, logout } = useApp();
   const [expanded, setExpanded] = useState(false);
@@ -73,7 +76,7 @@ export const MerchantSidebar: React.FC = () => {
           <Link href="/merchant/overview"><Logo size="sm" className="[&_span]:text-white [&_.text-brand-navy]:text-white" /></Link>
         </div>
         <nav aria-label="Merchant navigation" className="space-y-1">
-          {navItems.map((item) => {
+          {navItems.filter((item) => !pageModules[item.href] || settings.enabled[pageModules[item.href]]).map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
 

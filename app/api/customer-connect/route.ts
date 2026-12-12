@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -104,6 +105,7 @@ export async function POST(request: Request) {
           const grant = (await tx.get(grantRef(existing.get('customerId')))).data() as Grant;
           return { state: effectiveState(grant, at) };
         }
+        enforceModules(await merchantSettings(db, uid, tx), 'connect');
         const tokenRef = tokens.doc(tokenHash);
         const token = await tx.get(tokenRef);
         const customerId = token.get('uid');
@@ -131,6 +133,7 @@ export async function POST(request: Request) {
       if ((state !== 'APPROVED' && state !== 'CLAIMED') || grant.expiresAt <= at) {
         throw new PosError('The customer must approve this active request.', 409);
       }
+      enforceModules(await merchantSettings(db, uid, tx), 'connect');
       const id = 'connect-' + hash(uid + ':' + customerId);
       const businessRef = db.collection('businesses').doc(uid);
       const customerRef = businessRef.collection('customers').doc(id);

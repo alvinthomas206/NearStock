@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useEffect, useState, type FormEvent } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,13 +17,17 @@ const selectClass = 'h-11 w-full rounded-xl border border-slate-200 bg-white px-
 const today = () => businessDay(new Date());
 
 export default function AccountingPage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { stores, user } = useApp();
   const branches = stores.filter((store) => store.ownerId === user?.id && store.status === 'APPROVED');
   const [selected, setSelected] = useState('');
   const storeId = branches.find((branch) => branch.id === selected)?.id ?? branches[0]?.id;
   const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
   const [to, setTo] = useState(today);
-  const [tab, setTab] = useState<'trial' | 'journal' | 'gst'>('trial');
+  const [selectedTab, setTab] = useState<'trial' | 'journal' | 'gst'>('trial');
+  const tabs = ([['trial','Trial balance activity','trial'],['journal','Journal','journal'],['gst','GST summary','gstReports']] as const)
+    .filter(([, , feature]) => enabled[feature]);
+  const tab = tabs.find(([key]) => key === selectedTab)?.[0] ?? tabs[0]?.[0];
   const [report, setReport] = useState<Report>();
   const [reportError, setReportError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -104,7 +110,7 @@ export default function AccountingPage() {
         <label className="text-sm font-medium">From<Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
         <label className="text-sm font-medium">Through<Input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
       </Card>
-      <Card>
+      {enabled.expenses && <Card>
         <form onSubmit={recordExpense} className="space-y-3">
           <h2 className="text-lg font-bold">Record an expense</h2>
           <fieldset disabled={busy || !storeId} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -127,10 +133,10 @@ export default function AccountingPage() {
             {status && <p role="status" className="text-sm text-slate-700">{status}</p>}
           </div>
         </form>
-      </Card>
+      </Card>}
       <Card className="space-y-4">
         <div className="flex flex-wrap gap-2" aria-label="Accounting report">
-          {([['trial', 'Trial balance activity'], ['journal', 'Journal'], ['gst', 'GST summary']] as const).map(([value, label]) =>
+          {tabs.map(([value, label]) =>
             <Button key={value} variant={tab === value ? 'teal' : 'outline'} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</Button>)}
         </div>
         {!validRange ? <p role="status" className="text-sm text-slate-700">Select a valid date range.</p> :

@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -21,6 +23,7 @@ export default function SalePage() {
 }
 
 function SaleDetails({ invoiceId }: { invoiceId: string }) {
+  const { settings: { enabled } } = useMerchantModules();
   const storeId = useSearchParams().get('branch') ?? '';
   const [data, setData] = useState<Details>();
   const [error, setError] = useState('');
@@ -114,7 +117,7 @@ function SaleDetails({ invoiceId }: { invoiceId: string }) {
       </ul>}
       {invoice.kind !== 'SALE' && <p className="text-sm font-medium">Estimate only. No sale or payment has been posted.</p>}
     </Card>
-    {invoice.kind === 'SALE' && <div className="pos-print-controls">
+    {enabled.returns && invoice.kind === 'SALE' && <div className="pos-print-controls">
       <PosReturnForm invoice={invoice} notes={creditNotes} onCreated={(newNote) => {
         setData((previous) => previous ? ({
           invoice: previous.invoice, creditNotes: [newNote, ...previous.creditNotes.filter((existing) => existing.id !== newNote.id)],

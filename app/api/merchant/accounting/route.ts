@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { DocumentReference, Query } from 'firebase-admin/firestore';
@@ -100,6 +101,7 @@ export async function POST(request: Request) {
         if (previous.get('fingerprint') !== fingerprint) throw new PosError('This expense request was already used.', 409);
         return;
       }
+      enforceModules(await merchantSettings(db, uid, tx), 'expenses');
       tx.create(ref, { ...record, fingerprint, postedBy: uid, createdAt: new Date().toISOString() });
     });
     return NextResponse.json({ expense: record });

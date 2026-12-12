@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -20,6 +22,7 @@ const selectStyle = 'h-11 rounded-xl border border-slate-200 bg-white px-3 text-
 const emptyAmounts = { CASH: '', UPI: '', CARD: '', CREDIT: '' };
 
 export default function PointOfSalePage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { stores, products, user, reservations } = useApp();
   const router = useRouter();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -114,8 +117,11 @@ export default function PointOfSalePage() {
     return () => { active = false; };
   }, [user?.id]);
 
+  const methods = TENDERS.filter((tender) => enabled[{ CASH: 'cash', UPI: 'upi', CARD: 'card', CREDIT: 'credit' }[tender] as 'cash' | 'upi' | 'card' | 'credit']);
+  const paymentMethod = methods.includes(method) ? method : methods[0];
+  const taxTreatment = enabled.gst ? taxMode : 'LOCAL';
   const availableProducts = products.filter((product) => product.storeId === activeStoreId);
-  const matches = availableProducts.filter((product) => product.isActive && [product.name, product.barcode, product.sku, product.variant]
+  const matches = availableProducts.filter((product) => product.isActive && [product.name, enabled.barcode ? product.barcode : '', product.sku, product.variant]
     .some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))).slice(0, 12);
   const inCart = cart.flatMap((line) => {
     const product = availableProducts.find((entry) => entry.id === line.productId);
@@ -134,13 +140,13 @@ export default function PointOfSalePage() {
         unit: product.unit || 'unit', quantity, itemDiscountPaise: parsePaise(discount || '0') ?? -1,
         unitPricePaise: pickup?.productId === product.id ? Math.round(pickup.unitPrice * 100) :
           product.pricePaise ?? Math.round(product.price * 100),
-        gstRateBps: product.gstRateBps ?? 0, taxInclusive: product.taxInclusive ?? false,
-      })), discountTotal, taxMode);
+        gstRateBps: enabled.gst ? product.gstRateBps ?? 0 : 0, taxInclusive: product.taxInclusive ?? false,
+      })), discountTotal, taxTreatment);
     } catch (failure) { priceError = failure instanceof Error ? failure.message : 'The cart contains invalid amounts.'; }
   }
   const due = preview?.totals.totalPaise ?? 0;
-  const selectedMethod = split ? tenders : { ...emptyAmounts, [method]: (due / 100).toFixed(2) };
-  const allocations = kind === 'SALE' ? TENDERS.map((tender) => ({
+  const selectedMethod = split && enabled.split ? tenders : { ...emptyAmounts, ...(paymentMethod ? { [paymentMethod]: (due / 100).toFixed(2) } : {}) };
+  const allocations = kind === 'SALE' ? methods.map((tender) => ({
     method: tender, amountPaise: parsePaise(selectedMethod[tender] || '0'),
   })) : [];
   const validTenders = allocations.every((item) => item.amountPaise !== null);
@@ -209,7 +215,7 @@ export default function PointOfSalePage() {
     const payload = {
       storeId: activeStoreId, kind, lines: inCart.map((item) => ({
         productId: item.productId, quantity: item.quantity, discountPaise: parsePaise(item.discount || '0'),
-      })), billDiscountPaise: discountTotal, taxMode, supplyState, customerName: pickup?.customerName || customerName, customerGstin,
+      })), billDiscountPaise: discountTotal, taxMode: taxTreatment, supplyState, customerName: pickup?.customerName || customerName, customerGstin: enabled.gst ? customerGstin : '',
       ...(customerId ? { customerId } : {}),
       ...(connectCheckoutId && kind === 'SALE' && !pickupId ? { connectCheckoutId } : {}),
       payments: allocations.filter((item) => (item.amountPaise ?? 0) > 0),
@@ -257,11 +263,11 @@ export default function PointOfSalePage() {
             const code = query.trim().toLowerCase();
             if (!code) return;
             const exact = availableProducts.filter((product) => product.isActive &&
-              [product.barcode, product.sku].some((value) => value?.toLowerCase() === code));
+              [enabled.barcode ? product.barcode : '', product.sku].some((value) => value?.toLowerCase() === code));
             const product = exact.length === 1 ? exact[0] : exact.length === 0 && matches.length === 1 ? matches[0] : undefined;
             if (product) { add(product); setQuery(''); }
           }}>
-            <Input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Scan barcode or search products" placeholder="Barcode, SKU, or product name (F2)" icon={<Barcode size={17} />} />
+            <Input ref={searchInput} value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Scan barcode or search products" placeholder={enabled.barcode ? "Barcode, SKU, or product name (F2)" : "SKU or product name (F2)"} icon={<Barcode size={17} />} />
             <Button type="submit" size="icon" variant="outline" aria-label="Add matching product"><Search size={18} /></Button>
           </form>
           {matches.length ? <ul className="divide-y divide-slate-100">
@@ -291,7 +297,7 @@ export default function PointOfSalePage() {
                   setCustomerGstin('');
                 }
               }}>
-                <option value="SALE">Sale</option><option value="QUOTATION">Quotation</option><option value="PROFORMA">Proforma invoice</option>
+                <option value="SALE">Sale</option>{enabled.quotes && <><option value="QUOTATION">Quotation</option><option value="PROFORMA">Proforma invoice</option></>}
               </select>
             </div>
             {!online && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">You’re offline. You can save this cart on this device. Reconnect to issue the invoice.</p>}
@@ -336,7 +342,7 @@ export default function PointOfSalePage() {
                 }} /></label>
               </div>
             </div>)}
-            {kind === 'SALE' && !pickupId && activeStoreId && <CheckoutConnect key={activeStoreId} storeId={activeStoreId} onCustomer={(customer, checkoutId) => {
+            {enabled.connect && kind === 'SALE' && !pickupId && activeStoreId && <CheckoutConnect key={activeStoreId} storeId={activeStoreId} onCustomer={(customer, checkoutId) => {
               const existing = customers.find((item) => item.id === customer.id);
               if (!existing) setCustomers((items) => [...items, { ...customer, phone: '', email: '', gstin: '',
                 address: '', notes: '', active: true, balancePaise: 0 }]);
@@ -346,7 +352,7 @@ export default function PointOfSalePage() {
               setCustomerGstin(existing?.gstin ?? '');
             }} />}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm font-medium sm:col-span-2">Saved customer
+              {enabled.customers && <label className="text-sm font-medium sm:col-span-2">Saved customer
                 <select className={`block w-full ${selectStyle}`} value={customerId} onChange={(event) => {
                   setConnectCheckoutId('');
                   setCustomerId(event.target.value);
@@ -358,6 +364,7 @@ export default function PointOfSalePage() {
                   {customers.map((party) => <option key={party.id} value={party.id}>{party.name}{party.phone ? ` · ${party.phone}` : ''}</option>)}
                 </select>
               </label>
+              }
               {connectCheckoutId && <div className="sm:col-span-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => {
                   setConnectCheckoutId('');
@@ -368,12 +375,13 @@ export default function PointOfSalePage() {
               </div>}
               {customerLoadError && <p className="text-sm text-amber-800 sm:col-span-2">Saved customers are unavailable.</p>}
               <label className="text-sm font-medium">Customer name<Input readOnly={Boolean(customerId || pickup?.customerName)} value={pickup?.customerName || customerName} maxLength={160} onChange={(event) => setCustomerName(event.target.value)} placeholder="Walk-in" /></label>
-              <label className="text-sm font-medium">Customer GSTIN<Input readOnly={Boolean(customerId)} value={customerGstin} maxLength={15} onChange={(event) => setCustomerGstin(event.target.value.toUpperCase())} /></label>
+              {enabled.gst && <label className="text-sm font-medium">Customer GSTIN<Input readOnly={Boolean(customerId)} value={customerGstin} maxLength={15} onChange={(event) => setCustomerGstin(event.target.value.toUpperCase())} /></label>}
               <label className="text-sm font-medium">Bill discount ₹<Input value={billDiscount} inputMode="decimal" onChange={(event) => setBillDiscount(event.target.value)} /></label>
-              <label className="text-sm font-medium">Tax treatment
+              {enabled.gst && <label className="text-sm font-medium">Tax treatment
                 <select className={`block w-full ${selectStyle}`} value={taxMode} onChange={(event) => setTaxMode(event.target.value as TaxMode)}><option value="LOCAL">Local · CGST + SGST</option><option value="INTERSTATE">Interstate · IGST</option></select>
               </label>
-              {taxMode === 'INTERSTATE' && <label className="text-sm font-medium sm:col-span-2">Place of supply<Input required value={supplyState} maxLength={80} onChange={(event) => setSupplyState(event.target.value)} /></label>}
+              }
+              {taxTreatment === 'INTERSTATE' && <label className="text-sm font-medium sm:col-span-2">Place of supply<Input required value={supplyState} maxLength={80} onChange={(event) => setSupplyState(event.target.value)} /></label>}
             </div>
             {preview && <dl className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
               <div className="flex justify-between"><dt>Taxable value</dt><dd>{formatMoney(preview.totals.taxablePaise)}</dd></div>
@@ -381,9 +389,9 @@ export default function PointOfSalePage() {
               <div className="mt-1 flex justify-between border-t border-slate-200 pt-2 text-lg font-bold"><dt>Total</dt><dd>{formatMoney(due)}</dd></div>
             </dl>}
             {kind === 'SALE' && <div className="space-y-2">
-              <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} /> Split payment</label>
-              {split ? <div className="grid grid-cols-2 gap-2">{TENDERS.map((tender) => <label className="text-sm" key={tender}>{tender} ₹<Input inputMode="decimal" value={tenders[tender]} onChange={(event) => setTenders({ ...tenders, [tender]: event.target.value })} /></label>)}</div>
-                : <select aria-label="Payment method" className={`w-full ${selectStyle}`} value={method} onChange={(event) => setMethod(event.target.value as Tender)}>{TENDERS.map((tender) => <option value={tender} key={tender}>{tender}</option>)}</select>}
+              {enabled.split && <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} /> Split payment</label>}
+              {split && enabled.split ? <div className="grid grid-cols-2 gap-2">{methods.map((tender) => <label className="text-sm" key={tender}>{tender} ₹<Input inputMode="decimal" value={tenders[tender]} onChange={(event) => setTenders({ ...tenders, [tender]: event.target.value })} /></label>)}</div>
+                : <select aria-label="Payment method" className={`w-full ${selectStyle}`} value={paymentMethod ?? ''} onChange={(event) => setMethod(event.target.value as Tender)}>{methods.map((tender) => <option value={tender} key={tender}>{tender}</option>)}</select>}
               {split && <p className="text-sm text-slate-600">Allocated {formatMoney(applied)} of {formatMoney(due)}</p>}
               {!cashOpen && <p className="text-sm text-amber-800">Open today’s register to post a sale.</p>}
             </div>}

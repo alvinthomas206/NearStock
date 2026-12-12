@@ -196,7 +196,7 @@ export interface Reservation {
   // Mandatory Integer Paise Fee Calculation Fields (Requirements 1, 2, 19, 20)
   productSubtotalPaise: number;
   reservationFeePaise: number; // 1% of productSubtotalPaise rounded to nearest paise
-  reservationDurationMinutes: number; // 60 or 120
+  reservationDurationMinutes: number; // Merchant pickup window captured at booking
   extraReservationTimeFeePaise: number; // 0 for 60 mins, 1000 for 120 mins
   amountPayableNowPaise: number; // reservationFeePaise + extraReservationTimeFeePaise
   amountPayableAtStorePaise: number; // productSubtotalPaise

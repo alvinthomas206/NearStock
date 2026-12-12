@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { access, failure, identifier, verifyBranch } from '@/lib/firebase/pos-server';
 import { balanceOf } from '@/lib/inventory';
@@ -27,6 +28,8 @@ export async function GET(request: Request) {
     const end = day(to);
     if (end < start || (end - start) / 86_400_000 > 90) throw new PosError('Choose up to 91 days.');
     const branch = await verifyBranch(db, uid, branchId.data);
+    const configuration = await merchantSettings(db, uid);
+    enforceModules(configuration, 'reports');
     const [invoices, products] = await Promise.all([
       branch.ref.collection('posInvoices').where('day', '>=', from).where('day', '<=', to).limit(2001).get(),
       db.collection('products').where('storeId', '==', branchId.data).limit(2001).get(),
@@ -73,7 +76,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       totals, stock,
       daily: [...daily.values()].sort((a, b) => a.day.localeCompare(b.day)),
-      products: [...items.values()].sort((a, b) => b.units - a.units || a.name.localeCompare(b.name) ||
+      products: (configuration.enabled.productReports ? [...items.values()] : []).sort((a, b) => b.units - a.units || a.name.localeCompare(b.name) ||
         a.productId.localeCompare(b.productId)).slice(0, 20),
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) { return failure(error); }

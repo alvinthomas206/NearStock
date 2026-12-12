@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { access, failure, identifier, nextNumber, payment, prefix, verifyBranch } from '@/lib/firebase/pos-server';
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
 
     const creditNote = await db.runTransaction(async (tx) => {
       const branch = await verifyBranch(db, uid, data.storeId, tx);
+      enforceModules(await merchantSettings(db, uid, tx), 'returns');
       const invoiceRef = branch.ref.collection('posInvoices').doc(data.invoiceId);
       const invoice = (await tx.get(invoiceRef)).data() as Invoice | undefined;
       if (!invoice || invoice.kind !== 'SALE') throw new PosError('Posted sale not found.', 404);

@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -15,6 +17,7 @@ const select = 'block min-h-11 w-full rounded-xl border border-slate-200 bg-whit
 type Draft = { productId: string; quantity: string; unitCost: string; gst: string };
 
 export default function PurchasesPage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { user, stores, products } = useApp();
   const router = useRouter();
   const branches = stores.filter((store) => store.ownerId === user?.id && store.status === 'APPROVED');
@@ -57,7 +60,7 @@ export default function PurchasesPage() {
     </label>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <div className="grid gap-4 xl:grid-cols-[1.2fr_.8fr]">
-      <Card className="space-y-4">
+      {enabled.purchases && <Card className="space-y-4">
         <h2 className="font-bold">New purchase order</h2>
         {!suppliers.length && <p className="text-sm text-slate-600">Before ordering, <Link href="/merchant/suppliers" className="font-semibold text-brand-teal underline">add a supplier</Link>.</p>}
         <form className="space-y-4" onSubmit={async (event) => {
@@ -112,7 +115,7 @@ export default function PurchasesPage() {
           <label className="block text-sm">Order note<Input name="note" maxLength={300} /></label>
           <Button type="submit" variant="teal" isLoading={busy} disabled={!lines.length}>Save purchase order</Button>
         </form>
-      </Card>
+      </Card>}
       <Card className="space-y-2">
         <h2 className="font-bold">Recent purchase orders</h2>
         {!orders.length && <p className="text-sm text-slate-600">No purchase orders for this location.</p>}

@@ -1,3 +1,4 @@
+import { enforceModules, merchantSettings } from '@/lib/firebase/merchant-modules';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { access, failure, identifier, paise, prefix, verifyBranch } from '@/lib/firebase/pos-server';
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
     const response = await db.runTransaction(async (tx) => {
       const branch = await verifyBranch(db, uid, data.storeId, tx);
       if (data.action === 'SETTINGS') {
+        enforceModules(await merchantSettings(db, uid, tx), 'pos');
         const settings = { invoicePrefix: data.invoicePrefix, receiptWidth: data.receiptWidth };
         tx.set(branch.ref.collection('posConfig').doc('settings'), settings);
         return { settings };
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
       const snap = await tx.get(ref);
       const previous = snap.data() as Register | undefined;
       if (data.action === 'OPEN') {
+        enforceModules(await merchantSettings(db, uid, tx), 'pos');
         if (data.day !== today) throw new PosError('The business date changed. Refresh the register.', 409);
         if (previous?.status === 'OPEN' && previous.openingCashPaise === data.openingCashPaise) return { register: previous };
         if (previous) throw new PosError('This day already has a register.', 409);

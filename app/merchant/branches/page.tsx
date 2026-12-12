@@ -1,5 +1,7 @@
 'use client';
 
+import { useMerchantModules } from '@/components/merchant/MerchantModulesProvider';
+
 import { useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,6 +12,7 @@ import type { VerifiedMapPin } from '@/lib/maps';
 import { firebaseCommand } from '@/lib/firebase/services';
 
 export default function BranchesPage() {
+  const { settings: { enabled } } = useMerchantModules();
   const { user, stores } = useApp();
   const [link, setLink] = useState('');
   const [pin, setPin] = useState<VerifiedMapPin | null>(null);
@@ -50,7 +53,7 @@ export default function BranchesPage() {
           <p className="mt-2 text-sm text-slate-600">{branch.locationType === 'WAREHOUSE' ? 'Private warehouse' : branch.discoverable === false ? 'Private store' : 'Listed store'}</p>
         </Card>
       ))}</div>
-      <Card>
+      {(enabled.branches || enabled.warehouse) && <Card>
         <h2 className="mb-4 font-bold">Add branch</h2>
         <form onSubmit={add} className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-semibold">Branch name<Input required name="name" maxLength={150} /></label>
@@ -59,14 +62,14 @@ export default function BranchesPage() {
             onChange={(value) => { setPin(null); setLink(value); }} onVerify={setPin} /></div>
           <label className="space-y-1 text-sm font-semibold">Location type
             <select name="locationType" className="h-11 w-full rounded-xl border border-slate-200 px-3">
-              <option value="STORE">Store</option><option value="WAREHOUSE">Private warehouse</option>
+              {enabled.branches && <option value="STORE">Store</option>}{enabled.warehouse && <option value="WAREHOUSE">Private warehouse</option>}
             </select>
           </label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="discoverable" /> List this store in customer search</label>
           {status && <p role={status.error ? 'alert' : 'status'} className="sm:col-span-2 text-sm">{status.text}</p>}
           <Button type="submit" variant="teal" isLoading={busy}>Add branch</Button>
         </form>
-      </Card>
+      </Card>}
     </div>
   );
 }
