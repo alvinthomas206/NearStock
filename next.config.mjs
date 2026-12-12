@@ -3,6 +3,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   transpilePackages: ['firebase-admin', 'jwks-rsa', 'jose'],
+  serverExternalPackages: ['@google-cloud/firestore', 'google-gax', 'protobufjs', 'long'],
   async headers() {
     return [{
       source: '/:path*',
