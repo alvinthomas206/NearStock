@@ -11,14 +11,14 @@ export class RoadDistanceError extends Error {
   constructor(readonly reason: string) { super('Road routing is unavailable.'); }
 }
 
-const configurationReasons = new Set([
-  'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED',
-  'API_KEY_HTTP_REFERRER_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED',
-]);
+export function routeKeySource() {
+  if (process.env.GOOGLE_ROUTES_API_KEY?.trim()) return 'dedicated';
+  return process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim() ? 'shared' : 'missing';
+}
 
 export async function driveDistances(origin: MapPoint, destinations: MapPoint[]): Promise<(number | null)[]> {
   if (!destinations.length) return [];
-  const apiKey = process.env.GOOGLE_ROUTES_API_KEY || process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  const apiKey = process.env.GOOGLE_ROUTES_API_KEY?.trim() || process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim();
   if (!apiKey) throw new RoadDistanceError('ROUTES_KEY_MISSING');
   const waypoint = (point: MapPoint) => ({ waypoint: { location: {
     latLng: { latitude: point.lat, longitude: point.lng },
@@ -38,7 +38,7 @@ export async function driveDistances(origin: MapPoint, destinations: MapPoint[])
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
-      const reason = payload?.error?.details?.find((detail) => detail.reason && configurationReasons.has(detail.reason))?.reason;
+      const reason = payload?.error?.details?.find((detail) => typeof detail.reason === 'string' && /^[A-Z][A-Z0-9_]{1,70}$/.test(detail.reason))?.reason;
       throw new RoadDistanceError(reason ?? `ROUTES_HTTP_${response.status}`);
     }
     const rows: MatrixElement[] = await response.json();

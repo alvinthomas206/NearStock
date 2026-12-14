@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
 import { coordinatesFromParams } from '@/lib/maps';
-import { roadDistancesByStore, RoadDistanceError } from '@/lib/road-distance';
+import { roadDistancesByStore, RoadDistanceError, routeKeySource } from '@/lib/road-distance';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -23,6 +23,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ stores, method: 'DRIVING' }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     const reason = error instanceof RoadDistanceError ? error.reason : 'ROUTES_REQUEST_FAILED';
-    return NextResponse.json({ error: 'Road distances are unavailable.', reason }, { status: 503 });
+    return NextResponse.json({ error: 'Road distances are unavailable.', reason, keySource: routeKeySource() }, { status: 503 });
   }
 }
