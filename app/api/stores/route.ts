@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
 import { coordinatesFromParams } from '@/lib/maps';
-import { roadDistancesByStore } from '@/lib/road-distance';
+import { roadDistancesByStore, RoadDistanceError } from '@/lib/road-distance';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -21,7 +21,8 @@ export async function GET(request: Request) {
       return all || (distanceKm != null && distanceKm <= radius) ? [{ ...store, distanceKm: distanceKm ?? null }] : [];
     }).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
     return NextResponse.json({ stores, method: 'DRIVING' }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
-    return NextResponse.json({ error: 'Road distances are unavailable.' }, { status: 503 });
+  } catch (error) {
+    const reason = error instanceof RoadDistanceError ? error.reason : 'ROUTES_REQUEST_FAILED';
+    return NextResponse.json({ error: 'Road distances are unavailable.', reason }, { status: 503 });
   }
 }
