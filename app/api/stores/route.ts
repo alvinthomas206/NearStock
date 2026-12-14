@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
-import { coordinatesFromParams, hasVerifiedStorePin } from '@/lib/maps';
-import { calculateDistance } from '@/lib/utils';
+import { coordinatesFromParams } from '@/lib/maps';
+import { roadDistancesByStore } from '@/lib/road-distance';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -12,10 +12,16 @@ export async function GET(request: Request) {
   }
   const catalog = await loadPublicCatalog().catch(() => null);
   if (!catalog) return NextResponse.json({ error: 'Catalogue unavailable' }, { status: 503 });
-  const stores = origin ? catalog.stores.flatMap((store) => {
-    if (!hasVerifiedStorePin(store)) return [];
-    const distanceKm = calculateDistance(origin.lat, origin.lng, store.lat, store.lng);
-    return distanceKm <= radius ? [{ ...store, distanceKm }] : [];
-  }).sort((a, b) => a.distanceKm - b.distanceKm) : catalog.stores;
-  return NextResponse.json({ stores });
+  if (!origin) return NextResponse.json({ stores: catalog.stores });
+  try {
+    const all = searchParams.get('routes') === 'all';
+    const distances = await roadDistancesByStore(origin, catalog.stores);
+    const stores = catalog.stores.flatMap((store) => {
+      const distanceKm = distances.get(store.id);
+      return all || (distanceKm != null && distanceKm <= radius) ? [{ ...store, distanceKm: distanceKm ?? null }] : [];
+    }).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    return NextResponse.json({ stores, method: 'DRIVING' }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    return NextResponse.json({ error: 'Road distances are unavailable.' }, { status: 503 });
+  }
 }

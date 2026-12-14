@@ -51,8 +51,8 @@ test('requires a single valid pin, while allowing zero-degree coordinates', () =
   assert.deepEqual(resolver.pinFromGoogleMapsUrl(new URL('https://www.google.com/maps?q=0,0')), { lat: 0, lng: 0, label: 'Shared pin' });
   assert.equal(maps.hasVerifiedStorePin({ lat: 0, lng: 0, googleMapsLink: short }), false);
   assert.equal(maps.hasVerifiedStorePin({ lat: 0, lng: 0, googleMapsLink: short, locationVerifiedAt: '2026-12-09T00:00:00Z' }), true);
-  assert.ok(Math.abs(utils.calculateDistance(0, 0, 0, 1) - 111.195) < 0.01);
-  assert.equal(utils.calculateDistance(95, 0, 0, 1), Infinity);
+  assert.equal(utils.formatDistanceKm(0), '0 m by road');
+  assert.equal(utils.formatDistanceKm(Infinity), 'Road distance unavailable');
 });
 
 test('store profile writes only resolved coordinates and rechecks branch ownership', async () => {

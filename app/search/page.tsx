@@ -22,7 +22,7 @@ function SearchContent() {
   const initialQuery = searchParams.get('q') || '';
   const initialCat = searchParams.get('category') || '';
 
-  const { products, stores, userLocation, hasSearchLocation, searchRadius, updateSearchRadius, catalogStatus } = useApp();
+  const { products, stores, userLocation, hasSearchLocation, searchRadius, updateSearchRadius, catalogStatus, distanceStatus } = useApp();
 
   const [query, setQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState(initialCat);
@@ -66,7 +66,7 @@ function SearchContent() {
 
         const matchesCat = !selectedCategory || p.category === selectedCategory;
         const matchesStock = !inStockOnly || getAvailability(p) !== 'OUT_OF_STOCK';
-        const matchesDistance = !hasSearchLocation || (p.distanceKm ?? Infinity) <= searchRadius;
+        const matchesDistance = !hasSearchLocation || distanceStatus !== 'ready' || (p.distanceKm ?? Infinity) <= searchRadius;
 
         return matchesQuery && matchesCat && matchesStock && matchesDistance;
       })
@@ -76,14 +76,17 @@ function SearchContent() {
         if (sortBy === 'availability') return availabilityOrder(a, b);
         return 0;
       });
-  }, [productsWithStore, query, selectedCategory, inStockOnly, searchRadius, sortBy, hasSearchLocation]);
+  }, [productsWithStore, query, selectedCategory, inStockOnly, searchRadius, sortBy, hasSearchLocation, distanceStatus]);
 
   return (
     <div className="space-y-5 pb-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">Search nearby</h1>
-          <p className="mt-1 text-sm text-slate-600">{hasSearchLocation ? `Within ${searchRadius} km of ${userLocation.formattedAddress.split(',')[0]} by straight line.` : 'Set a search location to see distances to verified stores.'}</p>
+          <p className="mt-1 text-sm text-slate-600">{hasSearchLocation ? (
+            distanceStatus === 'loading' ? 'Calculating driving distances…' : distanceStatus === 'error' ? 'Road distances are temporarily unavailable.' :
+            `Within ${searchRadius} km of ${userLocation.formattedAddress.split(',')[0]} by road.`
+          ) : 'Set a search location to see distances to verified stores.'}</p>
         </div>
         <Link href="/onboarding" className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-teal hover:bg-teal-50">
           Change location
@@ -202,7 +205,7 @@ function SearchContent() {
         <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">The catalogue is unavailable. Refresh the page to try again.</p>
       ) : viewMode === 'map' ? (
         <div className="space-y-4">
-          {hasSearchLocation ? <GoogleMapContainer userLocation={userLocation} radiusKm={searchRadius} stores={stores} /> :
+          {hasSearchLocation ? (distanceStatus === 'loading' ? <p role="status">Calculating driving distances…</p> : distanceStatus === 'error' ? <p role="status">Road distances are temporarily unavailable.</p> : <GoogleMapContainer radiusKm={searchRadius} stores={stores} />) :
             <Link href="/onboarding" className="block rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-brand-teal">Set your search location to view nearby pins</Link>}
 
           <div className="space-y-3">
@@ -237,7 +240,7 @@ function SearchContent() {
               <div className="space-y-1">
                 <h3 className="font-extrabold text-slate-900 text-base">No Local Stock Found</h3>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                  {hasSearchLocation ? `No products match your filters within ${searchRadius} km of your search location.` : 'No products match your filters.'} You can ask local stores for stock.
+                  {hasSearchLocation && distanceStatus === 'ready' ? `No products match your filters within ${searchRadius} km of your search location.` : 'No products match your filters.'} You can ask local stores for stock.
                 </p>
               </div>
 
