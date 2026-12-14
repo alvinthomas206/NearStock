@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { loadPublicCatalog } from '@/lib/firebase/public-catalog';
 import { availabilityOrder } from '@/lib/inventory';
-import { coordinatesFromParams } from '@/lib/maps';
-import { roadDistancesByStore } from '@/lib/road-distance';
+import { coordinatesFromParams, hasVerifiedStorePin } from '@/lib/maps';
+import { calculateDistance } from '@/lib/utils';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -18,16 +18,14 @@ export async function GET(request: Request) {
   if (!catalog) return NextResponse.json({ error: 'Catalogue unavailable' }, { status: 503 });
   const { stores, products } = catalog;
 
-  const matching = products.filter((product) =>
-    (!q || product.name.toLowerCase().includes(q) || product.category.toLowerCase().includes(q)) &&
-    (!category || product.category === category));
-  const matchingStores = new Set(matching.map((product) => product.storeId));
-  const storeById = new Map(stores.map((store) => [store.id, store]));
-  const distances = origin ? await roadDistancesByStore(origin, stores.filter((store) => matchingStores.has(store.id))).catch(() => null) : null;
-  const results = matching.map((product) => {
-    const distanceKm = distances?.get(product.storeId) ?? null;
-    const store = storeById.get(product.storeId);
-    return { ...product, store: store ? { ...store, distanceKm } : undefined, distanceKm };
+  const results = products.map((p) => {
+    const store = stores.find((entry) => entry.id === p.storeId);
+    const distanceKm = origin && store && hasVerifiedStorePin(store) ? calculateDistance(origin.lat, origin.lng, store.lat, store.lng) : null;
+    return { ...p, store, distanceKm };
+  }).filter((p) => {
+    const matchesQ = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    const matchesCat = !category || p.category === category;
+    return matchesQ && matchesCat;
   });
 
   if (sortBy === 'distance') {

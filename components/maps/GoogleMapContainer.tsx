@@ -2,21 +2,23 @@
 
 import { useState } from 'react';
 import { MapPin } from 'lucide-react';
-import { hasVerifiedStorePin } from '@/lib/maps';
-import { formatDistanceKm } from '@/lib/utils';
+import { hasVerifiedStorePin, type MapPoint } from '@/lib/maps';
+import { calculateDistance, formatDistanceKm } from '@/lib/utils';
 import type { Store } from '@/lib/types';
 import { PinPreview } from './GoogleMapsLinkField';
 
-export function GoogleMapContainer({ radiusKm, stores }: {
+export function GoogleMapContainer({ userLocation, radiusKm, stores }: {
+  userLocation: MapPoint;
   radiusKm: number;
   stores: Store[];
 }) {
   const [selectedId, select] = useState('');
   const pins = stores.filter((store) => hasVerifiedStorePin(store) && store.discoverable !== false)
-    .filter((store) => (store.distanceKm ?? Infinity) <= radiusKm).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    .map((store) => ({ ...store, distanceKm: calculateDistance(userLocation.lat, userLocation.lng, store.lat, store.lng) }))
+    .filter((store) => store.distanceKm <= radiusKm).sort((a, b) => a.distanceKm - b.distanceKm);
   const selected = pins.find((pin) => pin.id === selectedId) ?? pins[0];
   if (!selected) {
-    return <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No verified stores with a driving route within {radiusKm} km.</p>;
+    return <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No verified store pins within {radiusKm} km.</p>;
   }
   return (
     <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">

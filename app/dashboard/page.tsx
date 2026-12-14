@@ -74,7 +74,7 @@ export default function CustomerDashboardPage() {
           </h1>
           <p className="text-slate-300 text-sm mb-5">
             {hasSearchLocation
-              ? `Browse within ${searchRadius} km by road from ${userLocation.formattedAddress.split(',')[0]}.`
+              ? `Browse within ${searchRadius} km of ${userLocation.formattedAddress.split(',')[0]}.`
               : 'Set your location to see distances to nearby stores.'}
           </p>
 
@@ -171,7 +171,7 @@ export default function CustomerDashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-extrabold text-slate-900 text-base">Featured Nearby Products</h2>
-                <p className="text-xs text-slate-400">Availability at local stores</p>
+                <p className="text-xs text-slate-400">Real-time availability within {searchRadius} km</p>
               </div>
               <Link href="/search" className="text-sm text-brand-teal font-bold hover:underline flex items-center gap-0.5">
                 Explore All <ChevronRight className="w-4 h-4" />

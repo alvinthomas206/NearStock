@@ -32,7 +32,7 @@ export default function OnboardingPage() {
           </div>
           <div className="md:pb-3">
             <h1 className="max-w-sm text-3xl font-bold tracking-tight sm:text-4xl">Where are you shopping?</h1>
-            <p className="mt-2 max-w-xs text-sm leading-relaxed text-teal-50/90">Choose a starting point to see driving distances to verified stores.</p>
+            <p className="mt-2 max-w-xs text-sm leading-relaxed text-teal-50/90">Choose a starting point to see straight-line distances to verified stores.</p>
           </div>
         </aside>
 
