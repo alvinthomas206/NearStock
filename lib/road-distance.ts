@@ -1,0 +1,67 @@
+import { hasVerifiedStorePin, type MapPoint } from './maps';
+
+type MatrixElement = {
+  destinationIndex?: number;
+  distanceMeters?: number;
+  condition?: string;
+  status?: { code?: number };
+};
+
+export class RoadDistanceError extends Error {
+  constructor(readonly reason: string) { super('Road routing is unavailable.'); }
+}
+
+const configurationReasons = new Set([
+  'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED',
+  'API_KEY_HTTP_REFERRER_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED',
+]);
+
+export async function driveDistances(origin: MapPoint, destinations: MapPoint[]): Promise<(number | null)[]> {
+  if (!destinations.length) return [];
+  const apiKey = process.env.GOOGLE_ROUTES_API_KEY || process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  if (!apiKey) throw new RoadDistanceError('ROUTES_KEY_MISSING');
+  const waypoint = (point: MapPoint) => ({ waypoint: { location: {
+    latLng: { latitude: point.lat, longitude: point.lng },
+  } } });
+  const distances: (number | null)[] = [];
+  for (let offset = 0; offset < destinations.length; offset += 100) {
+    const batch = destinations.slice(offset, offset + 100);
+    const response = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      headers: {
+        'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'destinationIndex,status,condition,distanceMeters',
+      },
+      body: JSON.stringify({
+        origins: [waypoint(origin)], destinations: batch.map(waypoint), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE',
+      }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
+      const reason = payload?.error?.details?.find((detail) => detail.reason && configurationReasons.has(detail.reason))?.reason;
+      throw new RoadDistanceError(reason ?? `ROUTES_HTTP_${response.status}`);
+    }
+    const rows: MatrixElement[] = await response.json();
+    const result = new Array<number | null>(batch.length).fill(null);
+    let providerErrors = 0;
+    for (const row of rows) {
+      const index = row.destinationIndex ?? 0;
+      if (!Number.isInteger(index) || index < 0 || index >= batch.length) continue;
+      if (row.status?.code) { providerErrors++; continue; }
+      if (row.condition === 'ROUTE_EXISTS' && Number.isFinite(row.distanceMeters ?? 0) && (row.distanceMeters ?? 0) >= 0) {
+        result[index] = (row.distanceMeters ?? 0) / 1000;
+      }
+    }
+    if (providerErrors === batch.length) throw new RoadDistanceError('ROUTES_MATRIX_UNAVAILABLE');
+    distances.push(...result);
+  }
+  return distances;
+}
+
+export async function roadDistancesByStore<T extends { id: string; lat?: number; lng?: number; locationVerifiedAt?: string; googleMapsLink?: string }>(
+  origin: MapPoint, stores: T[],
+) {
+  const pinned = stores.flatMap((store) => hasVerifiedStorePin(store) ? [{ id: store.id, lat: store.lat, lng: store.lng }] : []);
+  const values = await driveDistances(origin, pinned);
+  return new Map(pinned.map((store, index) => [store.id, values[index]]));
+}

@@ -16,8 +16,7 @@ import {
 import {
   DEFAULT_LOCATION,
 } from './mock-data';
-import { hasVerifiedStorePin, validPoint } from './maps';
-import { calculateDistance } from './utils';
+import { validPoint } from './maps';
 import {
   firebaseSignIn,
   firebaseSignUp,
@@ -57,6 +56,7 @@ interface AppContextType {
   stockRequests: StockRequest[];
   notifications: AppNotification[];
   isLoaded: boolean;
+  distanceStatus: 'idle' | 'loading' | 'ready' | 'error';
 
   // Actions
   login: (email: string, password?: string, role?: UserRole) => Promise<boolean>;
@@ -265,13 +265,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ userLocation, hasSearchLocation, searchRadius, savedStoreIds }));
   }, [isLoaded, userLocation, hasSearchLocation, searchRadius, savedStoreIds]);
 
+  const routeOrigin = hasSearchLocation ? new URLSearchParams({
+    lat: String(userLocation.lat), lng: String(userLocation.lng), routes: 'all',
+  }).toString() : '';
+  const routeDestinations = JSON.stringify(stores.filter((store) => store.locationVerifiedAt && store.discoverable !== false)
+    .map(({ id, lat, lng }) => [id, lat, lng]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+  const routeKey = routeOrigin ? routeOrigin + ':' + routeDestinations : '';
+  const [roadDistances, setRoadDistances] = useState<{ key: string; distances: Record<string, number>; failed?: boolean }>();
+  useEffect(() => {
+    if (!routeOrigin || routeDestinations === '[]') return;
+    const controller = new AbortController();
+    fetch(`/api/stores?${routeOrigin}`, { signal: controller.signal }).then(async (response) => {
+      if (!response.ok) throw new Error('Road distances unavailable.');
+      const result = await response.json() as { stores: { id: string; distanceKm: number | null }[] };
+      if (!controller.signal.aborted) setRoadDistances({
+        key: routeKey,
+        distances: Object.fromEntries(result.stores.flatMap(({ id, distanceKm }) =>
+          typeof distanceKm === 'number' && Number.isFinite(distanceKm) ? [[id, distanceKm]] : [])),
+      });
+    }).catch(() => {
+      if (!controller.signal.aborted) setRoadDistances({ key: routeKey, distances: {}, failed: true });
+    });
+    return () => controller.abort();
+  }, [routeOrigin, routeKey, routeDestinations]);
+
+  const distanceStatus = !routeOrigin || routeDestinations === '[]' ? 'idle' :
+    roadDistances?.key !== routeKey ? 'loading' : roadDistances.failed ? 'error' : 'ready';
   const storesWithDistance = stores
     .filter((store) => store.status === 'APPROVED' || !store.status || user?.role === 'MERCHANT' || user?.role === 'ADMIN')
-    .map((store) => ({
-      ...store,
-      distanceKm: hasSearchLocation && hasVerifiedStorePin(store)
-        ? calculateDistance(userLocation.lat, userLocation.lng, store.lat, store.lng) : undefined,
-    }));
+    .map((store) => ({ ...store, distanceKm: roadDistances?.key === routeKey ? roadDistances.distances[store.id] : undefined }));
 
   const submitMerchantRegistration = async (data: any): Promise<boolean> => {
     const merchantId = auth?.currentUser?.uid;
@@ -516,6 +538,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         stockRequests,
         notifications,
         isLoaded,
+        distanceStatus,
         login,
         signup,
         logout,
