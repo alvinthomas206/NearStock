@@ -37,9 +37,12 @@ export async function driveDistances(origin: MapPoint, destinations: MapPoint[])
       }),
     });
     if (!response.ok) {
-      const payload = await response.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
-      const reason = payload?.error?.details?.find((detail) => typeof detail.reason === 'string' && /^[A-Z][A-Z0-9_]{1,70}$/.test(detail.reason))?.reason;
-      throw new RoadDistanceError(reason ?? `ROUTES_HTTP_${response.status}`);
+      type ErrorResponse = { error?: { status?: string; details?: { reason?: string }[] } };
+      const payload = await response.json().catch(() => null) as ErrorResponse | ErrorResponse[] | null;
+      const failure = (Array.isArray(payload) ? payload.find((item) => item.error) : payload)?.error;
+      const safeCode = (code: unknown): code is string => typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,70}$/.test(code);
+      const reason = failure?.details?.find((detail) => safeCode(detail.reason))?.reason;
+      throw new RoadDistanceError(reason ?? (safeCode(failure?.status) ? failure.status : `ROUTES_HTTP_${response.status}`));
     }
     const rows: MatrixElement[] = await response.json();
     const result = new Array<number | null>(batch.length).fill(null);

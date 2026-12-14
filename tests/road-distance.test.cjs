@@ -47,6 +47,8 @@ test('driving routes correlate by destination index and leave unavailable distan
   assert.deepEqual((await response.json()).stores, []);
   const all = await storeRoute.GET(new Request('https://local.test/api/stores?lat=9.5&lng=76.5&routes=all'));
   assert.equal((await all.json()).stores[0].distanceKm, 12.94);
-  global.fetch.mock.mockImplementation(async () => new Response('', { status: 403 }));
-  assert.equal((await storeRoute.GET(new Request('https://local.test/api/stores?lat=9.5&lng=76.5'))).status, 503);
+  global.fetch.mock.mockImplementation(async () => Response.json([{ error: { status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }], { status: 400 }));
+  const rejected = await storeRoute.GET(new Request('https://local.test/api/stores?lat=9.5&lng=76.5'));
+  assert.equal(rejected.status, 503);
+  assert.equal((await rejected.json()).reason, 'API_KEY_INVALID');
 });
